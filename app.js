@@ -41,7 +41,7 @@ function drawNail(c, N, bareNail) {
     W, alpha: al, lift: live ? .46 * W : 0, noShadow: bareNail, x: live ? (S.fx + own.fx) / 100 * W : 0, y: live ? N.base * N.w + (S.fy + own.fy) / 100 * W : -.52 * W
   });
 }
-const scene = clone(LIGHT); let fresh = true;
+const scene = clone(LIGHT); let fresh = true, tickQ = 0;
 let tiltDemo = 0;
 function render() {
   if (mode === 'demo') {
@@ -69,7 +69,7 @@ onHands = r => {
   let probe = null;
   if (list.length) { const k = Math.min(1, 640 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k); if (probeC.width !== w || probeC.height !== h) { probeC.width = w; probeC.height = h; } pc.drawImage(frame, 0, 0, w, h); probe = { data: pc.getImageData(0, 0, w, h).data, W: w, H: h, k }; }
   hands = solveHands(list, W, H, probe, mode === 'photo', S.fauto);
-  if (probe && hands.length) { readScene(scene, probe, hands[0].skin, mode === 'photo' || fresh); hands.forEach(h => readShade(h, probe, mode === 'photo')); fresh = false; }
+  if (probe && hands.length) { readScene(scene, probe, hands[0].skin, mode === 'photo' || fresh); hands.forEach(h => readShade(h, probe, mode === 'photo')); if (mode === 'photo' || fresh || ++tickQ % 12 === 0) readQuality(scene, fc, hands[0], mode === 'photo' || fresh); fresh = false; }
   let front = 0, dark = false;
   for (const h of hands) { h.nails.forEach(n => n.skin = h.skin); if (h.skin) { const y = .3 * h.skin[0] + .59 * h.skin[1] + .11 * h.skin[2]; dark = y < 55; skinNow = h.skin; } front += h.nails.filter(n => n.face > .15).length; }
   if (mode === 'cam') say(!hands.length ? '손등이 화면에 다 들어오게 비춰 주세요.' : !front && S.fhide ? '손바닥이 보여요. 손등 쪽으로 돌려 주세요.' : dark ? '조금 더 밝은 곳이면 색이 정확해요.' : `${S.name} 착용 중`);
