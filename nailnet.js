@@ -1,9 +1,9 @@
 // 손톱 자체를 찾는 작은 신경망(기기 안에서만 실행). 손끝 주변 64×64 조각을 받아 32×32 손톱 지도를 낸다.
 // 학습 자료: vpapenko/nails-segmentation-dataset (CC0). 학습 방법과 정확도는 tools/nailnet 참고
-const NET_FILE = 'nailnet.bin?v=1', NP = 64, NM = 32, NSPAN = 3; // 조각 한 변 = 손톱 너비의 3배
-let nailNet = null;
-async function loadNailNet() {
-  if (nailNet) return nailNet;
+const NET_FILE = 'nailnet.bin?v=2', NP = 64, NM = 32, NSPAN = 3; // 조각 한 변 = 손톱 너비의 3배
+let nailNet = null, netJob = null;
+const loadNailNet = () => netJob ||= fetchNailNet().catch(e => { netJob = null; throw e; }); // 여러 번 불러도 한 번만 받는다
+async function fetchNailNet() {
   const r = await realFetch(LIB + NET_FILE); if (!r.ok) throw new Error('nailnet ' + r.status);
   const buf = await r.arrayBuffer(); let o = 0;
   const take = n => { const s = new Float32Array(buf, o, 1)[0], q = new Int16Array(buf, o + 4, n), f = new Float32Array(n); for (let i = 0; i < n; i++) f[i] = q[i] * s; o += 4 + n * 2 + (n % 2 ? 2 : 0); return f; };
@@ -64,16 +64,17 @@ function measureNail(net, src, c, u, W, passes) {
 
 // 관절로 짐작한 자리(N)와 실제 손톱의 차이를 손가락마다 기억해 두고, 매 화면에서는 한 손가락씩만 다시 잰다
 // 손가락마다 여섯 번쯤 재어 자리를 잡은 뒤에는 세 화면에 한 번만 재서 휴대폰의 부담과 떨림을 줄인다
-let nnTurn = 0, nnTick = 0;
+// 한 번 재는 데 40ms 넘게 걸리는 기기에서는 자리를 잡는 동안에도 세 화면에 한 번만 잰다
+let nnTurn = 0, nnTick = 0, nnCost = 0;
 function guess(N) { const L = Math.hypot(N.f[0], N.f[1]) || 1; return { u: [N.f[0] / L, N.f[1] / L], L, o: [0, 1].map(j => N.tip[j] + N.f[j] * N.base * N.w + N.d[j] * .46 * N.w) }; }
 function refineNails(net, src, hands, still) {
   const all = hands.flatMap(h => h.nails.map(N => ({ N, m: h.mem[N.i], g: guess(N) }))), can = all.filter(e => e.g.L > .45 && e.N.face > .1 && e.N.w > 7);
   can.sort((a, b) => (a.m.netAt || 0) - (b.m.netAt || 0));
-  const calm = can.every(e => e.m.nn >= 6 || e.m.miss > 4), go = still || !calm || ++nnTick % 3 === 0;
+  const calm = can.every(e => e.m.nn >= 6 || e.m.miss > 4), go = still || (!calm && nnCost < 40) || ++nnTick % 3 === 0;
   for (const e of still ? can : go ? can.slice(0, 1) : []) {
     const { N, m, g } = e, v = [-g.u[1], g.u[0]], old = m.net, W = N.w; m.netAt = ++nnTurn;
     const at = old ? [0, 1].map(j => g.o[j] + g.u[j] * old.r * W + v[j] * old.s * W) : g.o, u = old ? turn(g.u, old.a) : g.u, w0 = W * (old?.k || 1), half = (old ? old.len : 1.2) * W / 2;
-    const r = measureNail(net, src, [at[0] + u[0] * half, at[1] + u[1] * half], u, w0, still || (!old && !m.miss) ? 2 : 1), d = r && [r.root[0] - g.o[0], r.root[1] - g.o[1]];
+    const passes = still || (!old && !m.miss) ? 2 : 1, t0 = performance.now(), r = measureNail(net, src, [at[0] + u[0] * half, at[1] + u[1] * half], u, w0, passes), d = r && [r.root[0] - g.o[0], r.root[1] - g.o[1]]; nnCost += .3 * ((performance.now() - t0) / passes - nnCost);
     const x = r && { r: (d[0] * g.u[0] + d[1] * g.u[1]) / W, s: (d[0] * v[0] + d[1] * v[1]) / W, k: r.w / W, a: Math.atan2(g.u[0] * r.u[1] - g.u[1] * r.u[0], g.u[0] * r.u[0] + g.u[1] * r.u[1]), len: r.len / W };
     if (!x || Math.abs(x.r) > 1 || Math.abs(x.s) > .75 || Math.abs(x.a) > .5 || x.k < .4 || x.k > 1.7 || x.len < .45 || x.len > 3.4) { m.miss = (m.miss || 0) + 1; if (m.miss > 4) { m.net = null; m.nn = 0; } continue; } // 몇 번 거듭 놓치면 관절로 짐작한 자리로 돌아간다
     m.miss = 0; m.nn = (m.nn || 0) + 1; if (!old) m.net = x; else for (const q in x) old[q] += (m.nn < 6 ? .4 : .2) * (x[q] - old[q]);

@@ -73,3 +73,35 @@ test('짧고 넓은 손톱도 옆으로 돌아가지 않는다', async () => {
   });
   await p.close(); assert.ok(Math.abs(deg) < 8, `${deg}도`);
 });
+
+test('예전 맞춤 값은 한 번만 지우고, 다른 설정은 남긴다', async () => {
+  const p = await open(), read = () => p.evaluate(() => JSON.parse(localStorage.getItem('nailroom.v1')));
+  await p.evaluate(() => { const n = { k: 'solid', a: '#112233', b: '#ffffff' }, f = { fw: 90, fy: 5, fx: 3 }; localStorage.setItem('nailroom.v1', JSON.stringify({ v: 2, name: '내 네일', nails: [n, n, n, n, n], len: 60, fw: 120, fy: 20, fx: -10, fmir: false, ff: [f, f, f, f, f] })); });
+  await p.reload(); await p.$eval('#len', e => { e.value = 61; e.dispatchEvent(new Event('input')); }); let s = await read();
+  assert.deepStrictEqual([s.v, s.fw, s.fy, s.fx, s.ff[0].fw, s.fmir, s.name, s.len], [3, 100, 0, 0, 100, false, '내 네일', 61]);
+  await p.$eval('#fy', e => { e.value = 12; e.dispatchEvent(new Event('input')); }); await p.reload(); s = await read(); await p.close(); assert.strictEqual(s.fy, 12);
+});
+
+// 손톱을 그릴 때 넘긴 값을 적어 둔다
+const spy = p => p.evaluate(() => { const real = drawNail3D; window.drawn = []; drawNail3D = (c, N, ...a) => { drawn.push({ i: N.i, at: !!N.at, W: a[6].W, x: a[6].x, y: a[6].y, len: a[2], real: N.real }); return real(c, N, ...a); }; });
+const wearPhoto = async p => { await spy(p); await (await p.$('#photo')).uploadFile(path.join(__dirname, 'fixtures/hand.jpg')); await p.waitForFunction(() => /착용 중|못했어요/.test(document.getElementById('msg').textContent), { timeout: 60000 }); return p.evaluate(() => drawn); };
+const slide = (p, id, v) => p.evaluate((id, v) => { drawn.length = 0; const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); return drawn; }, id, v);
+
+test('손톱 인식 파일이 없으면 관절로 짐작한 자리에 그린다', async () => {
+  const p = await browser.newPage(); await p.setRequestInterception(true); p.on('request', r => r.url().includes('nailnet.bin') ? r.abort() : r.continue()); await p.goto(url, { waitUntil: 'domcontentloaded' });
+  const d = await wearPhoto(p); await p.close(); assert.ok(d.length >= 4); assert.ok(d.every(n => !n.at));
+});
+
+test('손톱 인식 파일이 멈춰 있어도 오래 기다리지 않고, 늦게 오면 사진에 반영한다', async () => {
+  const p = await browser.newPage(); let go; await p.setRequestInterception(true); p.on('request', r => { if (r.url().includes('nailnet.bin')) go = () => r.continue(); else r.continue(); }); await p.goto(url, { waitUntil: 'domcontentloaded' });
+  const d = await wearPhoto(p); assert.ok(d.length >= 4 && d.every(n => !n.at)); await p.evaluate(() => { drawn.length = 0; }); go();
+  await p.waitForFunction(() => drawn.some(n => n.at), { timeout: 20000 }); await p.close();
+});
+
+test('평소 화면에서도 인식한 손톱 자리에 그리고, 맞춤 값을 그 위에 더한다', async () => {
+  const p = await open(), a = await wearPhoto(p); assert.ok(a.filter(n => n.at).length >= 4); const at = d => d.find(n => n.at && n.i === 2), n = at(a);
+  const y = at(await slide(p, 'fy', 30)); assert.ok(Math.abs(y.y - .3 * n.W) < 1e-6); await slide(p, 'fy', 0);
+  const x = at(await slide(p, 'fx', -20)); assert.ok(Math.abs(x.x + .2 * n.W) < 1e-6); await slide(p, 'fx', 0);
+  const w = at(await slide(p, 'fw', 120)); assert.ok(Math.abs(w.W - 1.2 * n.W) < 1e-6); await slide(p, 'fw', 100); await slide(p, 'fy', -30);
+  const s = at(await slide(p, 'len', 0)); await p.close(); assert.ok((1.14 + 1.35 * s.len) * s.W + s.y >= s.real); // 뿌리 쪽으로 옮겨도 진짜 손톱 끝을 덮는다
+});
