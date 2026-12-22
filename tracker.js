@@ -85,7 +85,7 @@ function solveHand(p, s, size, tr, probe, still, auto) {
   if (skin) tr.skin = tr.skin ? tr.skin.map((v, j) => v + .1 * (skin[j] - v)) : skin;
   // 다른 손가락이 앞을 가리는지 볼 때 쓰는 손가락 기둥
   const caps = [[2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20]].map(([a, b], j) => { const i = j < 2 ? 0 : 1 + Math.floor((j - 2) / 3); return { i, a: p[a], b: p[b], r: nails[i].w * (j < 2 ? .68 : [.82, .74, .66][(j - 2) % 3]) }; });
-  return { nails, skin: tr.skin, lm: p, caps };
+  return { nails, skin: tr.skin, lm: p, caps, mem: tr.fit };
 }
 
 // 엄지는 손등 기준으로 돌아가 있다. 펴면 손톱이 옆을, 손바닥 앞으로 오므리면 정면을 향한다.

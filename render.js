@@ -3,7 +3,7 @@
 const mkc = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const litC = mkc(TW, 400), lit = litC.getContext('2d'), rimC = mkc(TW, 400), rim = rimC.getContext('2d'), layC = mkc(64, 64), lay = layC.getContext('2d');
 const BEND = .98, STRIPS = 12, ROWS = 3; // BEND: 손톱이 좌우로 휜 각도(라디안)
-const LIGHT = { L: [-.42, -.62, -.66], col: [1, 1, 1], lo: [0, 0, 0], exp: 1, q: 1, grain: 0 };
+const LIGHT = { L: [-.42, -.62, -.66], col: [1, 1, 1], lo: [0, 0, 0], fog: 0, exp: 1, q: 1, grain: 0 };
 const c01 = x => Math.max(0, Math.min(1, x));
 
 // 1) 디자인 위에 빛을 입힌다. 타일은 밑의 손톱 색까지 칠해 불투명하게 만든다
@@ -18,6 +18,7 @@ function lightTile(N, spec, shape, len, matte, plate, E) {
     const u = i / 5 - 1, a = Math.asin(u * Math.sin(BEND)), n = V.add(V.mul(N.d, Math.cos(a)), N.l, Math.sin(a)), df = (.56 + .56 * Math.max(0, V.dot(n, E.L))) * (1 + sh * u) * (N.near || 1) * (1 - .3 * Math.pow(Math.abs(u), 6));
     const m = Math.round(255 * c01(df)); g.addColorStop(i / 10, `rgb(${m},${m},${m})`); hot.addColorStop(i / 10, `rgba(255,255,255,${c01((df - 1) * .8)})`);
   }
+  lit.globalCompositeOperation = 'destination-over'; lit.fillStyle = mix(spec.a, '#1a0508', .2); lit.fillRect(0, 0, w, h);
   lit.globalCompositeOperation = 'multiply'; lit.fillStyle = g; lit.fillRect(0, 0, w, h);
   // multiply 는 모양 바깥도 칠하므로 다시 모양대로 자른다
   lit.globalCompositeOperation = 'destination-in'; lit.fillStyle = '#000'; nailPath(lit, w, h, shape); lit.fill();
@@ -65,11 +66,45 @@ function drawNail3D(c, N, spec, shape, len, matte, plate, E, o) {
   const side = Math.hypot(N.d[0], N.d[1]);
   if (side > .06 || Math.abs(N.f[2]) > .1) wrap(lay, rimC, h, N, W, O, W * .055, false);
   wrap(lay, litC, h, N, W, O, 0, true); lay.restore();
-  finish(lay, S, E);
+  finish(lay, S, E, mix(spec.a, '#1a0508', .35));
   c.save(); c.globalAlpha = o.alpha; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(layC, 0, 0, S, S, bx, by, S / q, S / q); c.restore();
 }
 function nailShadow(c, N, W, O, E, al) {
   const x = O[0] + N.f[0] * W * .5 - E.L[0] * W * .07, y = O[1] + N.f[1] * W * .5 - E.L[1] * W * .07; c.transform(N.l[0] * W, N.l[1] * W, N.f[0] * W, N.f[1] * W, x, y);
   const g = c.createRadialGradient(0, 0, .3, 0, 0, .68); g.addColorStop(0, `rgba(60,18,14,${.34 * al})`); g.addColorStop(.62, `rgba(60,18,14,${.24 * al})`); g.addColorStop(1, 'rgba(60,18,14,0)'); c.fillStyle = g; c.fillRect(-.7, -.7, 1.4, 1.2);
 }
-function finish() {}
+// 4) 카메라가 본 것처럼: 조명 색과 노출을 곱하고, 화면의 가장 어두운 색만큼 검정을 띄운다
+const mskC = mkc(64, 64), msk = mskC.getContext('2d');
+function finish(c, S, E, under) {
+  if (E.exp > .995 && !E.fog) return;
+  if (mskC.width !== layC.width) mskC.width = mskC.height = layC.width; else msk.clearRect(0, 0, mskC.width, mskC.height);
+  msk.drawImage(layC, 0, 0); // 곱하기는 모양 바깥도 칠하므로 원래 모양을 떠 두었다가 다시 자른다
+  c.globalCompositeOperation = 'destination-over'; c.fillStyle = under; c.fillRect(0, 0, S, S); // 가장자리에 밝은 테가 생기지 않게 받쳐 둔다
+  c.globalCompositeOperation = 'multiply'; c.fillStyle = `rgb(${E.col.map(v => Math.round(255 * c01(v * E.exp))).join()})`; c.fillRect(0, 0, S, S);
+  c.globalCompositeOperation = 'screen'; c.fillStyle = `rgb(${E.lo.map(v => Math.round(255 * c01(v * E.fog))).join()})`; c.fillRect(0, 0, S, S);
+  c.globalCompositeOperation = 'destination-in'; c.drawImage(mskC, 0, 0); c.globalCompositeOperation = 'source-over';
+}
+
+// 화면에서 조명 읽기: 밝은 곳의 색으로 조명 색을, 밝은 곳의 위치로 빛 방향을, 손 밝기로 노출을 잰다
+function readScene(E, pr, skin, sure) {
+  const { data, W, H } = pr, hist = new Uint32Array(256), sum = [0, 0, 0]; let n = 0, sw = 0, lx = 0, ly = 0, lw = 0;
+  for (let y = 4; y < H; y += 9) for (let x = 4; x < W; x += 9) {
+    const o = (y * W + x) * 4, r = data[o], g = data[o + 1], b = data[o + 2], Y = .3 * r + .59 * g + .11 * b, M = Math.max(r, g, b), s = M ? (M - Math.min(r, g, b)) / M : 0;
+    hist[Y | 0]++; n++; const p = (Y / 255) ** 5; lx += p * (x / W - .5); ly += p * (y / H - .5); lw += p;
+    if (s < .72 && M < 253) { const q = (Y / 255) ** 6 * (s < .25 ? 2 : 1); sum[0] += r * q; sum[1] += g * q; sum[2] += b * q; sw += q; }
+  }
+  const pct = p => { let c = 0; for (let i = 0; i < 256; i++) if ((c += hist[i]) >= n * p) return i; return 255; };
+  const dark = pct(.03), bright = pct(.92), col = sw > 1e-4 ? sum.map(v => v / sw) : [1, 1, 1], cm = Math.max(...col);
+  const Yh = skin ? .3 * skin[0] + .59 * skin[1] + .11 * skin[2] : 150, exp = Math.max(.3, Math.min(1, .12 + .9 * Math.max(Yh / 162, Math.min(bright / 235, Yh / 95))));
+  const L = V.norm([-.12 + 2.1 * lx / (lw || 1), -.3 + 2.1 * ly / (lw || 1), -.72]), k = sure ? 1 : .08, mixv = (a, b) => a.map((v, i) => v + k * (b[i] - v));
+  E.L = V.norm(mixv(E.L, L)); E.col = mixv(E.col, col.map(v => 1 + .8 * (v / cm - 1))); E.exp += k * (exp - E.exp);
+  E.lo = mixv(E.lo, col.map(v => v / cm * Math.min(.6, dark / 255 + .15))); E.fog = (E.fog || 0) + k * (Math.min(.22, .04 + dark / 255 * .7) - (E.fog || 0));
+}
+
+// 손가락마다 다른 밝기와 좌우 그늘을 피부에서 읽어 손톱에 옮긴다
+function readShade(hand, pr, sure) {
+  const Yat = (x, y) => { let s = 0, c = 0; for (const [i, j] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) { const o = pixel(pr, x + i / pr.k, y + j / pr.k); if (o >= 0) { s += .3 * pr.data[o] + .59 * pr.data[o + 1] + .11 * pr.data[o + 2]; c++; } } return c ? s / c : 0; };
+  const v = hand.nails.map(N => { const W = N.w, x = N.tip[0] - N.f[0] * W * 1.15, y = N.tip[1] - N.f[1] * W * 1.15, r = .34 * W; return [Yat(x, y), Yat(x + N.l[0] * r, y + N.l[1] * r), Yat(x - N.l[0] * r, y - N.l[1] * r)]; });
+  const mid = [...v.map(q => q[0])].sort((a, b) => a - b)[2] || 1, mem = hand.mem;
+  hand.nails.forEach((N, i) => { const m = mem[i], k = sure || !m.near ? 1 : .15, near = Math.max(.7, Math.min(1.15, .35 + .65 * v[i][0] / mid)), sh = Math.max(-.22, Math.min(.22, (v[i][1] - v[i][2]) / (v[i][1] + v[i][2] + 1) * 1.2)); m.near = (m.near ?? near) + k * (near - (m.near ?? near)); m.shade = (m.shade ?? sh) + k * (sh - (m.shade ?? sh)); N.near = m.near; N.shade = m.shade; });
+}
