@@ -10,8 +10,8 @@ const DEMO = [
 let demoCache = {};
 function demoNails(tilt) {
   return DEMO.map((F, i) => {
-    const a = F.p[2], b = F.p[3], q = Math.hypot(b[0] - a[0], b[1] - a[1]), f = [(b[0] - a[0]) / q, (b[1] - a[1]) / q, 0], l = [-f[1], f[0], tilt];
-    return { i, tip: [b[0], b[1], 0], f, l, d: [0, 0, -1], w: F.w, face: 1, light: 1 };
+    const a = F.p[2], b = F.p[3], q = Math.hypot(b[0] - a[0], b[1] - a[1]), f = [(b[0] - a[0]) / q, (b[1] - a[1]) / q, 0], r = tilt * .5, l = [-f[1] * Math.cos(r), f[0] * Math.cos(r), Math.sin(r)];
+    return { i, tip: [b[0], b[1], 0], f, l, d: [-f[1] * Math.sin(r), f[0] * Math.sin(r), -Math.cos(r)], w: F.w, face: 1, tilt };
   });
 }
 function demoHand(skin) {

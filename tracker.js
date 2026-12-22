@@ -75,7 +75,8 @@ function solveHand(p, s, size, tr, probe, still, auto) {
       const end = auto ? fitEnd(probe, A, B, side, w) : null; fit.e += (end ? q : .04) * ((end ?? .42) - fit.e);
       const c = skinAt(probe, A, B); if (c) skins.push(c);
     }
-    const f = V.norm(V.sub(B, A)); let l, d;
+    const dir = V.sub(B, A); if (!i) dir[2] *= .5; // 엄지는 깊이 값이 과장되는 편
+    const f = V.norm(dir); let l, d;
     if (i) { l = V.perp(lat, f); d = V.mul(V.cross(f, l), s); }
     else ({ l, d } = thumbAxes(p, f, palmN, s));
     nails.push({ i, tip: B, f, l, d, base: fit.e - 1.22, w: w * fit.w, face: -d[2], light: 1 });

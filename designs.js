@@ -134,13 +134,14 @@ function paint(c, w, h, s, tilt, f) {
 }
 
 const tiles = new Map();
-function nailTile(spec, shape, len, matte, tilt, finger) {
+function nailTile(spec, shape, len, matte, tilt, finger, flat) { // flat: 빛을 뺀 디자인만
   const q = Math.round(Math.max(-1, Math.min(1, tilt)) * 14);
-  const key = [spec.k, spec.a, spec.b, shape, Math.round(len * 40), +matte, q, finger].join();
+  const key = [spec.k, spec.a, spec.b, shape, Math.round(len * 40), +matte, q, finger, +!!flat].join();
   let t = tiles.get(key); if (t) { tiles.delete(key); tiles.set(key, t); return t; }
   tilt = q / 14; const w = TW, h = Math.round(TW * nailRatio(Math.round(len * 40) / 40));
   t = document.createElement('canvas'); t.width = w; t.height = h; const c = t.getContext('2d');
   c.save(); nailPath(c, w, h, shape); c.clip(); paint(c, w, h, { ...spec, _shape: shape }, tilt, finger); c.globalAlpha = 1;
+  if (flat) { c.restore(); tiles.set(key, t); if (tiles.size > 700) tiles.delete(tiles.keys().next().value); return t; }
   // 손톱의 가로 곡면
   let g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(40,5,15,.38)'); g.addColorStop(.2, 'rgba(40,5,15,.06)'); g.addColorStop(.5, 'rgba(255,255,255,.05)'); g.addColorStop(.82, 'rgba(40,5,15,.1)'); g.addColorStop(1, 'rgba(40,5,15,.42)');
   c.globalCompositeOperation = 'source-atop'; c.fillStyle = g; c.fillRect(0, 0, w, h);
