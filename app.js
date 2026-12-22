@@ -13,6 +13,25 @@ const video = document.createElement('video'); video.playsInline = true; video.m
 const say = t => { if ($('msg').textContent !== t) $('msg').textContent = t; };
 const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
+/* 앞에 있는 다른 손가락이 가리는 부분을 도려낸다 */
+const cutC = document.createElement('canvas'), cut = cutC.getContext('2d');
+function blockers(N, caps, reach) {
+  return caps.filter(c => {
+    if (c.i === N.i) return false; const m = [N.tip[0] + N.f[0] * reach / 2, N.tip[1] + N.f[1] * reach / 2], ux = c.b[0] - c.a[0], uy = c.b[1] - c.a[1];
+    const t = Math.max(0, Math.min(1, ((m[0] - c.a[0]) * ux + (m[1] - c.a[1]) * uy) / (ux * ux + uy * uy || 1)));
+    if (Math.hypot(c.a[0] + ux * t - m[0], c.a[1] + uy * t - m[1]) > c.r + reach) return false;
+    return c.a[2] + (c.b[2] - c.a[2]) * t < N.tip[2] - N.w * .7;
+  });
+}
+function drawCut(c, N, caps) {
+  const R = Math.ceil(N.w * 3.6), hide = blockers(N, caps, N.w * 1.6); if (!hide.length) return drawNail(c, N);
+  if (cutC.width < R * 2) cutC.width = cutC.height = R * 2; else cut.clearRect(0, 0, cutC.width, cutC.height);
+  const x = Math.round(N.tip[0] - R), y = Math.round(N.tip[1] - R); cut.save(); cut.translate(-x, -y); drawNail(cut, N);
+  cut.globalCompositeOperation = 'destination-out'; cut.lineCap = 'round'; cut.strokeStyle = '#000';
+  for (const q of hide) { cut.lineWidth = q.r * 2; cut.beginPath(); cut.moveTo(q.a[0], q.a[1]); cut.lineTo(q.b[0], q.b[1]); cut.stroke(); }
+  cut.restore(); c.drawImage(cutC, x, y);
+}
+
 /* 손톱 그리기 */
 function drawNail(c, N, bareNail) {
   const live = mode !== 'demo', own = S.ff[N.i], W = N.w * (live ? S.fw * own.fw / 1e4 : 1);
@@ -36,7 +55,7 @@ function render() {
   if (view.width !== frame.width || view.height !== frame.height) { view.width = frame.width; view.height = frame.height; }
   vc.save(); if (mode === 'cam' && S.fmir && facing === 'user') { vc.translate(view.width, 0); vc.scale(-1, 1); }
   vc.drawImage(frame, 0, 0);
-  if (!bare) for (const h of hands) [...h.nails].sort((a, b) => b.tip[2] - a.tip[2]).forEach(N => drawNail(vc, N));
+  if (!bare) for (const h of hands) [...h.nails].sort((a, b) => b.tip[2] - a.tip[2]).forEach(N => drawCut(vc, N, h.caps));
   vc.restore();
 }
 /* 샘플 손: 포인터를 움직이면 빛이 따라 움직인다 */
