@@ -1,11 +1,11 @@
 {
 const $ = id => document.getElementById(id), KEY = 'nailroom.v1', FN = ['엄지', '검지', '중지', '약지', '소지'];
 const clone = x => JSON.parse(JSON.stringify(x));
-const FIT0 = { fw: 100, fy: 0, fx: 0, fauto: true, fhide: true, fmir: true };
-let S = { name: PRESETS[16].name, nails: clone(PRESETS[16].nails), shape: 'almond', len: 45, matte: false, skin: SKINS[1], mine: [], ...FIT0 };
-try { const o = JSON.parse(localStorage.getItem(KEY)); if (o?.nails?.length === 5) { S = { ...S, ...o }; if (o.v !== 2) Object.assign(S, FIT0); } S.v = 2; } catch {}
+const FIT0 = { fw: 100, fy: 0, fx: 0, fauto: true, fhide: true, fmir: true, ff: Array.from({ length: 5 }, () => ({ fw: 100, fy: 0, fx: 0 })) };
+let S = { name: PRESETS[16].name, nails: clone(PRESETS[16].nails), shape: 'almond', len: 45, matte: false, skin: SKINS[1], mine: [], ...clone(FIT0) };
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o?.nails?.length === 5) { S = { ...S, ...o }; if (o.v !== 2) Object.assign(S, clone(FIT0)); } S.v = 2; } catch {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
-let mode = 'demo', finger = -1, ab = 'a', cat = 'all', hist = [], bare = false, facing = 'user', timer = false, autoT = 0, busy = false;
+let mode = 'demo', finger = -1, fitF = -1, ab = 'a', cat = 'all', hist = [], bare = false, facing = 'user', timer = false, autoT = 0, busy = false;
 let hands = [], skinNow = null, stream = null, token = 0, shots = [], dl = null;
 const view = $('view'), vc = view.getContext('2d'), frame = document.createElement('canvas'), fc = frame.getContext('2d');
 const probeC = document.createElement('canvas'), pc = probeC.getContext('2d', { willReadFrequently: true });
@@ -15,11 +15,11 @@ const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); ret
 
 /* 손톱 그리기 */
 function drawNail(c, N, bareNail) {
-  const live = mode !== 'demo', W = N.w * (live ? S.fw / 100 : 1);
+  const live = mode !== 'demo', own = S.ff[N.i], W = N.w * (live ? S.fw * own.fw / 1e4 : 1);
   const al = live && S.fhide ? ease(.03, .2, N.face) : 1; if (al <= 0) return;
   const spec = bareNail ? { k: 'syrup', a: '#fbe3dc', b: '#fff' } : S.nails[N.i], len = bareNail ? 0 : S.len / 100;
   const t = nailTile(spec, bareNail ? 'round' : S.shape, len, bareNail ? false : S.matte, N.l[2] * 1.1 + N.f[2] * .35, N.i);
-  const ln = Math.hypot(N.l[0], N.l[1]) || 1, sx = live ? S.fx / 100 * W : 0, y0 = live ? N.base * N.w + S.fy / 100 * W : -.52 * W, lift = live ? .46 * W : 0, k = W / TW;
+  const ln = Math.hypot(N.l[0], N.l[1]) || 1, sx = live ? (S.fx + own.fx) / 100 * W : 0, y0 = live ? N.base * N.w + (S.fy + own.fy) / 100 * W : -.52 * W, lift = live ? .46 * W : 0, k = W / TW;
   const ox = N.tip[0] + N.l[0] / ln * sx + N.f[0] * y0 + N.d[0] * lift - N.l[0] * W / 2, oy = N.tip[1] + N.l[1] / ln * sx + N.f[1] * y0 + N.d[1] * lift - N.l[1] * W / 2;
   c.save(); c.transform(N.l[0] * k, N.l[1] * k, N.f[0] * k, N.f[1] * k, ox, oy); c.globalAlpha = al;
   c.lineJoin = 'round'; nailPath(c, t.width, t.height, bareNail ? 'round' : S.shape); c.strokeStyle = 'rgba(70,20,15,.2)'; c.lineWidth = 7; c.stroke();
@@ -101,6 +101,7 @@ function setCard(L) { // 네일 팁 5개를 손끝처럼 배열. 위쪽이 손�
   const c = document.createElement('canvas'); const ln = (L.len ?? S.len) / 100, z = Math.min(1, 1.75 / nailRatio(ln)); c.width = 300; c.height = 118; const g = c.getContext('2d');
   [[0, 44, .34], [1, 16, .39], [2, 4, .41], [3, 13, .39], [4, 36, .32]].map(([i, y, s]) => [i, y, s * z]).forEach(([i, y, s], j) => { const t = nailTile(L.nails[i], L.shape || S.shape, (L.len ?? S.len) / 100, L.matte ?? S.matte, 0, i), h = t.height * s; g.save(); g.translate(30 + j * 60, y + h); g.scale(1, -1); g.drawImage(t, -TW * s / 2, 0, TW * s, h); g.restore(); }); return c;
 }
+const fitOf = () => fitF < 0 ? S : S.ff[fitF], fitText = k => { const v = fitOf()[k]; $(k + 'O').textContent = k === 'fw' ? v + '%' : (v > 0 ? '+' : '') + v; };
 const press = (el, on) => el.setAttribute('aria-pressed', !!on);
 function btn(label, on, fn, art) { const b = document.createElement('button'); if (art) b.append(art); b.append(label); press(b, on); b.onclick = fn; return b; }
 const CATS = [['all', '전체'], ['simple', '심플'], ['french', '프렌치'], ['shine', '반짝이'], ['art', '아트']];
@@ -122,7 +123,8 @@ function ui() {
   $('shapes').replaceChildren(...SHAPES.map(([k, t]) => { const ic = icon(cur, k, Math.max(.35, S.len / 100)); ic.style.transform = 'scaleY(-1)'; return btn(t, S.shape === k, () => change(() => S.shape = k), ic); }));
   $('len').value = S.len; $('lenO').textContent = S.len < 12 ? '숏' : S.len < 40 ? '미디엄' : S.len < 72 ? '롱' : '엑스트라';
   $('fin').querySelectorAll('button').forEach(b => { press(b, S.matte === !!+b.dataset.m); b.onclick = () => change(() => S.matte = !!+b.dataset.m); });
-  for (const k of ['fw', 'fy', 'fx']) { $(k).value = S[k]; $(k + 'O').textContent = k === 'fw' ? S[k] + '%' : (S[k] > 0 ? '+' : '') + S[k]; }
+  $('ffing').replaceChildren(...['전체', ...FN].map((t, i) => btn(t, fitF === i - 1, () => { fitF = i - 1; ui(); })));
+  for (const k of ['fw', 'fy', 'fx']) { $(k).value = fitOf()[k]; fitText(k); }
   for (const k of ['fauto', 'fhide', 'fmir']) $(k).checked = S[k];
   $('skins').replaceChildren(...SKINS.map((h, i) => { const b = btn('', S.skin === h, () => { S.skin = h; store(); ui(); render(); }); b.style.background = h; b.setAttribute('aria-label', `샘플 피부색 ${i + 1}`); return b; }));
   toneKey = ''; tone(); document.querySelector('.body').scrollTop = y; if (at >= 0) box.querySelectorAll('button')[at]?.focus({ preventScroll: true });
@@ -195,9 +197,9 @@ $('auto').onclick = () => { if (autoT) { clearInterval(autoT); autoT = 0; } else
 $('save').onclick = () => { S.mine.unshift(look()); S.mine.length = Math.min(S.mine.length, 12); store(); ui(); say('찜한 네일에 담았어요.'); };
 $('pickc').oninput = e => color(e.target.value, 'pick');
 $('len').oninput = e => change(() => S.len = +e.target.value, 'len');
-for (const k of ['fw', 'fy', 'fx']) $(k).oninput = e => { S[k] = +e.target.value; store(); $(k + 'O').textContent = k === 'fw' ? S[k] + '%' : (S[k] > 0 ? '+' : '') + S[k]; render(); };
+for (const k of ['fw', 'fy', 'fx']) $(k).oninput = e => { fitOf()[k] = +e.target.value; store(); fitText(k); render(); };
 for (const k of ['fauto', 'fhide', 'fmir']) $(k).onchange = e => { S[k] = e.target.checked; store(); render(); };
-$('fitReset').onclick = () => { Object.assign(S, FIT0); store(); ui(); render(); };
+$('fitReset').onclick = () => { if (fitF < 0) Object.assign(S, clone(FIT0)); else S.ff[fitF] = clone(FIT0.ff[0]); store(); ui(); render(); };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => { x.setAttribute('aria-selected', x === b); $('t-' + x.dataset.t).hidden = x !== b; }); });
 addEventListener('pagehide', stopCam);
 try { if (Date.now() - sessionStorage.getItem('nailcam') < 60000) say('카메라가 허용됐으면 카메라 켜기를 한 번 더 눌러 주세요.'); sessionStorage.removeItem('nailcam'); } catch {}

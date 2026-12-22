@@ -116,10 +116,11 @@ input[type=range]{width:100%;height:44px;accent-color:var(--cherry);margin:0}
       <h2>마무리</h2><div class="chips" id="fin"><button data-m="0">유광 탑젤</button><button data-m="1">무광 탑젤</button></div>
     </div>
     <div class="tab" id="t-fit" hidden>
-      <p class="note">손톱과 살짝 어긋나면 여기서 맞춰 주세요. 한 번 맞추면 다음에도 유지돼요.</p>
+      <p class="note">손톱과 살짝 어긋나면 여기서 맞춰 주세요. 한 번 맞추면 다음에도 유지돼요. 손가락을 고르면 그 손가락만 바뀌어요.</p>
+      <div class="chips" id="ffing" aria-label="맞출 손가락"></div>
       <div class="sl"><label for="fw">너비</label><input type="range" id="fw" min="70" max="140"><output id="fwO"></output></div>
-      <div class="sl"><label for="fy">앞뒤</label><input type="range" id="fy" min="-50" max="50"><output id="fyO"></output></div>
-      <div class="sl"><label for="fx">좌우</label><input type="range" id="fx" min="-40" max="40"><output id="fxO"></output></div>
+      <div class="sl"><label for="fy">손끝 쪽</label><input type="range" id="fy" min="-50" max="50"><output id="fyO"></output></div>
+      <div class="sl"><label for="fx">새끼 쪽</label><input type="range" id="fx" min="-40" max="40"><output id="fxO"></output></div>
       <label class="ck"><input type="checkbox" id="fauto"> 손가락 윤곽에 자동으로 맞추기</label>
       <label class="ck"><input type="checkbox" id="fhide"> 손바닥이 보이면 네일 숨기기</label>
       <label class="ck"><input type="checkbox" id="fmir"> 거울처럼 좌우 반전</label>
