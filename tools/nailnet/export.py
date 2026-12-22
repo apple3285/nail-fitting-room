@@ -1,5 +1,5 @@
 import torch,json,numpy as np,base64
-s=open('train.py').read();a=s.index('class DS');b=s.index('def aug');ns={};exec("import torch,torch.nn as nn,torch.nn.functional as F\n"+s[a:b],ns)
+s=open('train.py').read();a=s.index('class DS');b=s.index('def fgmask');ns={};exec("import torch,torch.nn as nn,torch.nn.functional as F\n"+s[a:b],ns)
 net=ns['Net']();net.load_state_dict(torch.load('full.pt'));net.eval()
 out=[]
 def fold(c,bn):
