@@ -13,7 +13,7 @@ before(async () => {
   browser = await pp.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 });
 after(async () => { await browser?.close(); srv?.close(); });
-const open = async () => { const p = await browser.newPage(); await p.goto(url, { waitUntil: 'domcontentloaded' }); return p; };
+const open = async (q = '') => { const p = await browser.newPage(); await p.goto(url + q, { waitUntil: 'domcontentloaded' }); return p; };
 
 test('빛을 받는 면은 주변보다 밝은 손가락에서 더 밝아진다', async () => {
   const p = await open();
@@ -45,4 +45,31 @@ test('다시 방문하면 인식 파일을 새로 받지 않는다', async () =>
   await p.waitForFunction(() => engineSaved()); await p.close();
   p = await open(); hits = []; const last = await p.evaluate(async () => { let v; await loadEngine(x => v = x); return v; });
   await p.close(); assert.deepStrictEqual(hits.filter(big), []); assert.strictEqual(last, 1);
+});
+
+test('손톱 인식 모델이 실제 손톱 자리와 너비를 찾는다', async () => {
+  const p = await open();
+  const out = await p.evaluate(async () => {
+    const get = async f => { const i = await createImageBitmap(await (await fetch('tests/fixtures/' + f)).blob()), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; c.getContext('2d').drawImage(i, 0, 0); return c; };
+    const img = await get('hand.jpg'), mc = await get('hand-mask.jpg'), W = mc.width, H = mc.height, d = mc.getContext('2d').getImageData(0, 0, W, H).data, on = i => d[i * 4] > 127, seen = new Uint8Array(W * H), net = await loadNailNet(), res = [];
+    for (let s = 0; s < W * H; s++) { if (seen[s] || !on(s)) continue; const st = [s], pt = []; seen[s] = 1; while (st.length) { const o = st.pop(); pt.push([o % W, o / W | 0]); for (const q of [o - 1, o + 1, o - W, o + W]) if (q >= 0 && q < W * H && !seen[q] && on(q)) { seen[q] = 1; st.push(q); } }
+      if (pt.length < 250) continue; const c = [0, 1].map(j => pt.reduce((a, b) => a + b[j], 0) / pt.length), w = Math.sqrt(pt.length / 1.1); // 일부러 너비의 25% 어긋난 자리에서 시작한다
+      const r = measureNail(net, img, [c[0] + w * .25, c[1] - w * .2], [0, 1], w * 1.15, 2); if (!r) { res.push(9); continue; } const m = [0, 1].map(j => r.root[j] + r.u[j] * r.len / 2); res.push(Math.hypot(m[0] - c[0], m[1] - c[1]) / w); }
+    return res;
+  });
+  await p.close(); assert.ok(out.length >= 4); assert.ok(out.filter(e => e < .15).length >= out.length - 1, out.map(e => e.toFixed(2)).join(' '));
+});
+
+test('비교 화면은 ?try 를 붙였을 때만 나온다', async () => {
+  let p = await open(); assert.strictEqual(await p.$$eval('.top .chips button', b => b.length), 0); await p.close();
+  p = await open('?try'); assert.strictEqual(await p.$$eval('.top .chips button', b => b.length), 3); await p.close();
+});
+
+test('짧고 넓은 손톱도 옆으로 돌아가지 않는다', async () => {
+  const p = await open();
+  const deg = await p.evaluate(() => {
+    const a = 3 * Math.PI / 180, blob = () => { const m = new Float32Array(NM * NM); for (let y = 0; y < NM; y++) for (let x = 0; x < NM; x++) { const X = x - 15.5, Y = y - 15.5, u = X * Math.cos(a) + Y * Math.sin(a), v = Y * Math.cos(a) - X * Math.sin(a); m[y * NM + x] = (u / 6) ** 2 + (v / 4.2) ** 2 < 1 ? .95 : .02; } return m; };
+    const keep = runNet; runNet = blob; const c = document.createElement('canvas'); c.width = c.height = 200; const r = measureNail({}, c, [100, 100], [0, -1], 40, 2); runNet = keep; return Math.atan2(r.u[0], -r.u[1]) * 180 / Math.PI;
+  });
+  await p.close(); assert.ok(Math.abs(deg) < 8, `${deg}도`);
 });

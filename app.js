@@ -34,14 +34,18 @@ function drawCut(c, N, caps) {
 
 /* 손톱 그리기 */
 function drawNail(c, N, bareNail) {
-  const live = mode !== 'demo', own = S.ff[N.i], W = N.w * (live ? S.fw * own.fw / 1e4 : 1);
+  const live = mode !== 'demo'; if (live && !TRY_VIEW && N.raw) N = N.raw; const own = S.ff[N.i], W = N.w * (live ? S.fw * own.fw / 1e4 : 1);
+  const found = live && N.at, WW = found ? N.wide : W, ln = !found || bareNail ? S.len / 100 : Math.max(S.len < 4 ? -9 : S.len / 100, (N.real / WW * 1.02 - 1.14) / 1.35); // 원래 손톱보다 짧게 그리지 않는다
   const al = live && S.fhide ? ease(.03, .2, N.face) : 1; if (al <= 0) return;
   const plate = live && N.skin ? N.skin.map((v, i) => Math.round(Math.min(255, v * [1.06, 1.1, 1.14][i]))) : rgb(mix(S.skin, '#ffd9d2', .5));
-  drawNail3D(c, N, bareNail ? { k: 'syrup', a: '#fbe3dc', b: '#fff' } : S.nails[N.i], bareNail ? 'round' : S.shape, bareNail ? 0 : S.len / 100, !bareNail && S.matte, plate, live ? scene : LIGHT, {
-    W, alpha: al, lift: live ? .46 * W : 0, noShadow: bareNail, x: live ? (S.fx + own.fx) / 100 * W : 0, y: live ? N.base * N.w + (S.fy + own.fy) / 100 * W : -.52 * W
+  drawNail3D(c, N, bareNail ? { k: 'syrup', a: '#fbe3dc', b: '#fff' } : S.nails[N.i], bareNail ? 'round' : S.shape, bareNail ? 0 : ln, !bareNail && S.matte, plate, live ? scene : LIGHT, {
+    W: WW, alpha: al, lift: live ? .46 * W : 0, noShadow: bareNail, x: live && !found ? (S.fx + own.fx) / 100 * W : 0, y: found ? 0 : live ? N.base * N.w + (S.fy + own.fy) / 100 * W : -.52 * W
   });
 }
-const scene = clone(LIGHT); let fresh = true, tickQ = 0;
+// ?try 를 붙여 열면 새 방식을 비교해 볼 수 있다. 0 지금 방식, 1 손톱 직접 인식, 2 손톱 인식 + 실제 빛
+const TRY = new URLSearchParams(location.search).has('try'); let TRY_VIEW = TRY ? 2 : 0;
+let netState = () => {};
+const scene = clone(LIGHT); scene.real = TRY_VIEW > 1; let fresh = true, tickQ = 0;
 let tiltDemo = 0;
 function render() {
   if (mode === 'demo') {
@@ -72,10 +76,12 @@ onHands = r => {
   if (probe && hands.length) { readScene(scene, probe, hands[0].skin, mode === 'photo' || fresh); hands.forEach(h => readShade(h, probe, mode === 'photo')); if (mode === 'photo' || fresh || ++tickQ % 12 === 0) readQuality(scene, fc, hands[0], mode === 'photo' || fresh); fresh = false; }
   let front = 0, dark = false;
   for (const h of hands) { h.nails.forEach(n => n.skin = h.skin); if (h.skin) { const y = .3 * h.skin[0] + .59 * h.skin[1] + .11 * h.skin[2]; dark = y < 55; skinNow = h.skin; } front += h.nails.filter(n => n.face > .15).length; }
+  if (TRY && nailNet && hands.length) refineNails(nailNet, frame, hands, mode === 'photo'); // 피부색과 그늘을 읽은 뒤에 해야 '지금 방식'이 원래대로 보인다
   if (mode === 'cam') say(!hands.length ? '손등이 화면에 다 들어오게 비춰 주세요.' : !front && S.fhide ? '손바닥이 보여요. 손등 쪽으로 돌려 주세요.' : dark ? '조금 더 밝은 곳이면 색이 정확해요.' : `${S.name} 착용 중`);
   render(); tone();
 };
 async function ready() {
+  if (TRY && !nailNet) { await Promise.race([loadNailNet(), new Promise((_, no) => setTimeout(() => no(new Error('시간 초과')), 8000))]).catch(e => console.error('nailnet', e)); netState(); }
   if (engine) return; $('load').hidden = false; $('loadTxt').textContent = '손 인식 준비 중' + (await engineSaved() ? '' : ' (처음 한 번, 약 10MB)');
   try { await loadEngine(p => { $('bar').style.width = p * 100 + '%'; if (p >= 1) $('loadTxt').textContent = '거의 다 됐어요'; }); } finally { $('load').hidden = true; }
 }
@@ -137,7 +143,7 @@ function ui() {
   const sw = (h, on) => { const b = btn('', on, () => color(h)); b.style.background = h; b.setAttribute('aria-label', '색 ' + h); return b; };
   $('sw').replaceChildren(...COLORS.map(h => sw(h, rgb(cur[ab]).join() === rgb(h).join()))); $('pickc').value = '#' + rgb(cur[ab]).map(v => v.toString(16).padStart(2, '0')).join('');
   $('shapes').replaceChildren(...SHAPES.map(([k, t]) => { const ic = icon(cur, k, Math.max(.35, S.len / 100)); ic.style.transform = 'scaleY(-1)'; return btn(t, S.shape === k, () => change(() => S.shape = k), ic); }));
-  $('len').value = S.len; $('lenO').textContent = S.len < 12 ? '숏' : S.len < 40 ? '미디엄' : S.len < 72 ? '롱' : '엑스트라';
+  $('len').value = S.len; $('lenO').textContent = TRY && S.len < 4 ? '내 길이' : S.len < 12 ? '숏' : S.len < 40 ? '미디엄' : S.len < 72 ? '롱' : '엑스트라';
   $('fin').querySelectorAll('button').forEach(b => { press(b, S.matte === !!+b.dataset.m); b.onclick = () => change(() => S.matte = !!+b.dataset.m); });
   $('ffing').replaceChildren(...['전체', ...FN].map((t, i) => btn(t, fitF === i - 1, () => { fitF = i - 1; ui(); })));
   for (const k of ['fw', 'fy', 'fx']) { $(k).value = fitOf()[k]; fitText(k); }
@@ -219,5 +225,10 @@ $('fitReset').onclick = () => { if (fitF < 0) Object.assign(S, clone(FIT0)); els
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => { x.setAttribute('aria-selected', x === b); $('t-' + x.dataset.t).hidden = x !== b; }); });
 addEventListener('pagehide', stopCam);
 try { if (Date.now() - sessionStorage.getItem('nailcam') < 60000) say('카메라가 허용됐으면 카메라 켜기를 한 번 더 눌러 주세요.'); sessionStorage.removeItem('nailcam'); } catch {}
+if (TRY) { // 비교 단추
+  const box = document.createElement('div'); box.className = 'chips'; box.style.cssText = 'pointer-events:auto;justify-content:flex-end'; $('msg').parentElement.append(box);
+  const draw = () => box.replaceChildren(...['지금 방식', '손톱 인식', '손톱 인식+빛'].map((t, i) => btn(t, TRY_VIEW === i, () => { TRY_VIEW = i; scene.real = i > 1; draw(); render(); }))); draw();
+  netState = () => { [...box.children].forEach((b, i) => b.disabled = i && !nailNet); if (!nailNet) { TRY_VIEW = 0; scene.real = false; draw(); [...box.children].forEach((b, i) => b.disabled = !!i); say('손톱 인식 파일을 못 받아 지금 방식으로 보여 줘요. 새로고침해 주세요.'); } };
+}
 ui(); render(); document.fonts?.ready.then(() => render());
 }

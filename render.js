@@ -56,7 +56,7 @@ function wrap(c, src, h, N, W, O, off, front, q) {
 // 3) 한 손톱 완성. o = {W 너비, x 새끼 쪽 이동, y 큐티클 위치, lift 손가락 두께, alpha}
 function drawNail3D(c, N, spec, shape, len, matte, plate, E, o) {
   const h = lightTile(N, spec, shape, len, matte, plate, E), W = o.W, ln = Math.hypot(N.l[0], N.l[1]) || 1, xs = o.x ? o.x / Math.max(.4, ln) : 0;
-  const O = [N.tip[0] + N.l[0] * xs + N.f[0] * o.y + N.d[0] * o.lift, N.tip[1] + N.l[1] * xs + N.f[1] * o.y + N.d[1] * o.lift], R = Math.ceil(h * W / TW + W), q = E.q;
+  const O = N.at ? [0, 1].map(j => N.at[j] + N.l[j] * xs + N.f[j] * o.y) : [N.tip[0] + N.l[0] * xs + N.f[0] * o.y + N.d[0] * o.lift, N.tip[1] + N.l[1] * xs + N.f[1] * o.y + N.d[1] * o.lift], R = Math.ceil(h * W / TW + W), q = E.q;
   const bx = Math.floor(O[0] + N.f[0] * h * W / TW / 2 - R / 2 - W * .3), by = Math.floor(O[1] + N.f[1] * h * W / TW / 2 - R / 2 - W * .3), S = Math.ceil((R + W * .6) * q);
   if (layC.width < S || layC.height < S) layC.width = layC.height = S; else { lay.globalCompositeOperation = 'source-over'; lay.clearRect(0, 0, layC.width, layC.height); }
   // 손가락에 떨어지는 그림자: 뿌리 쪽 짧은 부분만, 빛 반대쪽으로 번지게

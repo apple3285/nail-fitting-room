@@ -1,1 +1,5 @@
 node_modules/
+tools/nailnet/data/
+tools/nailnet/*.pt
+tools/nailnet/*.json
+__pycache__/
