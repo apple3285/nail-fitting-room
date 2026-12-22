@@ -11,7 +11,7 @@ let demoCache = {};
 function demoNails(tilt) {
   return DEMO.map((F, i) => {
     const a = F.p[2], b = F.p[3], q = Math.hypot(b[0] - a[0], b[1] - a[1]), f = [(b[0] - a[0]) / q, (b[1] - a[1]) / q, 0], l = [-f[1], f[0], tilt];
-    return { i, tip: [b[0], b[1], 0], f, l, d: [0, 0, -1], w: F.w, fit: { dx: i ? 0 : .07, w: 1, e: .6 }, face: 1, light: 1 };
+    return { i, tip: [b[0], b[1], 0], f, l, d: [0, 0, -1], w: F.w, face: 1, light: 1 };
   });
 }
 function demoHand(skin) {

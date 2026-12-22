@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), KEY = 'nailroom.v1', FN = ['엄지'
 const clone = x => JSON.parse(JSON.stringify(x));
 const FIT0 = { fw: 100, fy: 0, fx: 0, fauto: true, fhide: true, fmir: true };
 let S = { name: PRESETS[16].name, nails: clone(PRESETS[16].nails), shape: 'almond', len: 45, matte: false, skin: SKINS[1], mine: [], ...FIT0 };
-try { const o = JSON.parse(localStorage.getItem(KEY)); if (o?.nails?.length === 5) S = { ...S, ...o }; } catch {}
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o?.nails?.length === 5) { S = { ...S, ...o }; if (o.v !== 2) Object.assign(S, FIT0); } S.v = 2; } catch {}
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 let mode = 'demo', finger = -1, ab = 'a', cat = 'all', hist = [], bare = false, facing = 'user', timer = false, autoT = 0, busy = false;
 let hands = [], skinNow = null, stream = null, token = 0, shots = [], dl = null;
@@ -15,11 +15,11 @@ const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); ret
 
 /* 손톱 그리기 */
 function drawNail(c, N, bareNail) {
-  const live = mode !== 'demo', fit = live && !S.fauto ? { dx: 0, w: 1, e: .5 } : N.fit, W = N.w * fit.w * (live ? S.fw / 100 : 1);
-  const al = live && S.fhide ? ease(.16, .42, N.face) : 1; if (al <= 0) return;
+  const live = mode !== 'demo', W = N.w * (live ? S.fw / 100 : 1);
+  const al = live && S.fhide ? ease(.03, .2, N.face) : 1; if (al <= 0) return;
   const spec = bareNail ? { k: 'syrup', a: '#fbe3dc', b: '#fff' } : S.nails[N.i], len = bareNail ? 0 : S.len / 100;
   const t = nailTile(spec, bareNail ? 'round' : S.shape, len, bareNail ? false : S.matte, N.l[2] * 1.1 + N.f[2] * .35, N.i);
-  const ln = Math.hypot(N.l[0], N.l[1]) || 1, sx = fit.dx * N.w + (live ? S.fx / 100 * W : 0), y0 = fit.e * N.w - 1.12 * W + (live ? S.fy / 100 * W : 0), lift = live ? .18 * N.w : 0, k = W / TW;
+  const ln = Math.hypot(N.l[0], N.l[1]) || 1, sx = live ? S.fx / 100 * W : 0, y0 = live ? N.base * N.w + S.fy / 100 * W : -.52 * W, lift = live ? .46 * W : 0, k = W / TW;
   const ox = N.tip[0] + N.l[0] / ln * sx + N.f[0] * y0 + N.d[0] * lift - N.l[0] * W / 2, oy = N.tip[1] + N.l[1] / ln * sx + N.f[1] * y0 + N.d[1] * lift - N.l[1] * W / 2;
   c.save(); c.transform(N.l[0] * k, N.l[1] * k, N.f[0] * k, N.f[1] * k, ox, oy); c.globalAlpha = al;
   c.lineJoin = 'round'; nailPath(c, t.width, t.height, bareNail ? 'round' : S.shape); c.strokeStyle = 'rgba(70,20,15,.2)'; c.lineWidth = 7; c.stroke();
@@ -53,9 +53,9 @@ onHands = r => {
   const list = (r.multiHandLandmarks || []).map((lm, i) => ({ lm, right: r.multiHandedness[i].label === 'Left' }));
   let probe = null;
   if (list.length) { const k = Math.min(1, 640 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k); if (probeC.width !== w || probeC.height !== h) { probeC.width = w; probeC.height = h; } pc.drawImage(frame, 0, 0, w, h); probe = { data: pc.getImageData(0, 0, w, h).data, W: w, H: h, k }; }
-  hands = solveHands(list, W, H, probe, mode === 'photo');
+  hands = solveHands(list, W, H, probe, mode === 'photo', S.fauto);
   let front = 0, dark = false;
-  for (const h of hands) { if (h.skin) { const y = .3 * h.skin[0] + .59 * h.skin[1] + .11 * h.skin[2]; dark = y < 55; const li = Math.max(.5, Math.min(1, .55 + y / 300)); h.nails.forEach(n => n.light = li); skinNow = h.skin; } front += h.nails.filter(n => n.face > .3).length; }
+  for (const h of hands) { if (h.skin) { const y = .3 * h.skin[0] + .59 * h.skin[1] + .11 * h.skin[2]; dark = y < 55; const li = Math.max(.5, Math.min(1, .55 + y / 300)); h.nails.forEach(n => n.light = li); skinNow = h.skin; } front += h.nails.filter(n => n.face > .15).length; }
   if (mode === 'cam') say(!hands.length ? '손등이 화면에 다 들어오게 비춰 주세요.' : !front && S.fhide ? '손바닥이 보여요. 손등 쪽으로 돌려 주세요.' : dark ? '조금 더 밝은 곳이면 색이 정확해요.' : `${S.name} 착용 중`);
   render(); tone();
 };
@@ -88,7 +88,7 @@ async function usePhoto(file) {
     const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => { throw Object.assign(new Error(), { name: 'Img' }); });
     stopCam(); await ready(); const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     tracks = []; setMode('photo'); say('손톱을 찾는 중이에요.'); engine.reset(); for (let i = 0; i < 3; i++) await engine.send({ image: c });
-    say(hands.length ? (hands.some(h => h.nails.some(n => n.face > .3)) || !S.fhide ? `${S.name} 착용 중` : '손바닥 사진 같아요. 손등 사진을 올려 주세요.') : '사진에서 손을 찾지 못했어요. 손등 전체가 나온 밝은 사진을 올려 주세요.');
+    say(hands.length ? (hands.some(h => h.nails.some(n => n.face > .15)) || !S.fhide ? `${S.name} 착용 중` : '손바닥 사진 같아요. 손등 사진을 올려 주세요.') : '사진에서 손을 찾지 못했어요. 손등 전체가 나온 밝은 사진을 올려 주세요.');
   } catch (e) { console.error(e); setMode('demo'); say(e.name === 'Img' ? '이 사진 형식은 열 수 없어요. JPG나 PNG로 올려 주세요.' : '손 인식을 불러오지 못했어요. 잠시 후 다시 올려 주세요.'); }
 }
 
