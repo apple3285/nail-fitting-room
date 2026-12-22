@@ -81,23 +81,34 @@ let tracks = [];
 const FING = [[3, 4, .165], [7, 8, .128], [11, 12, .134], [15, 16, .128], [19, 20, .104]];
 const newTrack = () => ({ s: new Smooth(), vote: 0, fit: FING.map(() => ({ s0: 0, s1: 0, w: 1, e: .42 })), seen: 0 });
 
+const handSize = p => Math.max(V.len(V.sub(p[0], p[9])), 1.45 * V.len(V.sub(p[5], p[17])));
+
 // label: MediaPipe 는 거울상 기준이라 실제 화면에서는 반대 손
 function solveHands(list, W, H, probe, still, auto = true) {
-  const now = performance.now() / 1000, out = [], used = new Set();
+  const now = performance.now() / 1000, out = [], used = new Set(), seen = [];
   for (const { lm, right } of list) {
     const p0 = lm.map(p => [p.x * W, p.y * H, p.z * W * .8]), wr = p0[9];
+    // MediaPipe 가 한 손을 두 번 내놓을 때가 있다. 그대로 두면 네일이 겹쳐 그려지고 기억이 뒤바뀌어 크기가 튄다
+    if (seen.some(o => o.reduce((a, q, i) => a + Math.hypot(q[0] - p0[i][0], q[1] - p0[i][1]), 0) / 21 < .2 * handSize(p0))) continue; seen.push(p0);
     let tr = tracks.filter(t => !used.has(t) && now - t.seen < .5).sort((a, b) => V.len(V.sub(a.c, wr)) - V.len(V.sub(b.c, wr)))[0];
-    const size = Math.max(V.len(V.sub(p0[0], p0[9])), 1.45 * V.len(V.sub(p0[5], p0[17])));
-    if (!tr || V.len(V.sub(tr.c, wr)) > size * 1.5 || still) { tr = newTrack(); tr.vote = right ? 1 : -1; tracks.push(tr); }
+    const size = handSize(p0);
+    // 손을 잠깐 놓쳤다가 다시 찾거나 손이 화면 밖에 나갔다 오면 새로 재지 않고 같은 쪽 손의 기억을 이어 쓴다. 새로 재면 그때마다 손톱 크기가 튄다
+    if (tr && V.len(V.sub(tr.c, wr)) > size * 1.5) tr = null;
+    if (!tr && !still) { 
+      const same = t => t.vote > 0 === right; tr = tracks.filter(t => !used.has(t) && t.seen < now && (now - t.seen >= .5 || list.length < 2) && (same(t) || V.len(V.sub(t.c, wr)) < size)).sort((a, b) => same(b) - same(a) || b.seen - a.seen)[0];
+      if (tr) { tr.s = new Smooth(); tr.size = 0; tr.vote = right ? 1 : -1; for (const m of tr.fit) { m.nn = m.miss = 0; m.ws?.splice(0, m.ws.length - 3); m.ls?.splice(0, m.ls.length - 3); } } // 다른 사람 손이면 새로 잰 값이 곧 이기도록 조금만 남긴다
+    }
+    if (!tr || still) { tr = newTrack(); tr.vote = right ? 1 : -1; tracks.push(tr); }
     used.add(tr); tr.seen = now; tr.c = wr; tr.vote = Math.max(-1, Math.min(1, tr.vote + (right ? .2 : -.2)));
     out.push(solveHand(tr.s.push(p0, now, size), tr.vote > 0 ? -1 : 1, size, tr, probe, still, auto));
   }
-  tracks = tracks.filter(t => now - t.seen < .6);
+  tracks = tracks.filter(t => now - t.seen < 60).sort((a, b) => b.seen - a.seen).slice(0, 4);
   return out;
 }
 
 function solveHand(p, s, size, tr, probe, still, auto) {
-  tr.size = still || !tr.size ? size : tr.size + .2 * (size - tr.size); size = tr.size;
+  // 손 크기는 이미 떨림을 거른 관절로 다시 잰다. 많이 달라졌을 때만 빨리 따라가서, 다가오거나 멀어질 때 늦지 않게 한다
+  if (!still) size = handSize(p); const gap = tr.size ? Math.abs(size / tr.size - 1) : 1; tr.size = still || !tr.size ? size : tr.size + Math.min(.8, .1 + 14 * gap) * (size - tr.size); size = tr.size;
   const lat = V.sub(p[17], p[5]), palmN = V.norm(V.mul(V.cross(V.sub(p[9], p[0]), lat), s)), nails = [], skins = [];
   FING.forEach(([a, b, ratio], i) => {
     let A = p[a], B = p[b]; const fit = tr.fit[i], L3 = V.len(V.sub(B, A)), w = .6 * ratio * size + .2 * L3;
@@ -114,7 +125,7 @@ function solveHand(p, s, size, tr, probe, still, auto) {
     const f = V.norm(dir); let l, d;
     if (i) { l = V.perp(lat, f); d = V.mul(V.cross(f, l), s); }
     else ({ l, d } = thumbAxes(p, f, palmN, s));
-    nails.push({ i, tip: B, f, l, d, base: fit.e - 1.22, w: w * fit.w, face: -d[2], light: 1 });
+    nails.push({ i, tip: B, f, l, d, base: fit.e - 1.22, w: w * fit.w, unit: ratio * size, face: -d[2], light: 1 });
   });
   const skin = skins.length ? skins.reduce((a, c) => a.map((v, j) => v + c[j] / skins.length), [0, 0, 0]) : null;
   if (skin) tr.skin = tr.skin ? tr.skin.map((v, j) => v + .1 * (skin[j] - v)) : skin;

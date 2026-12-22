@@ -76,15 +76,24 @@ function refineNails(net, src, hands, still) {
     const at = old ? [0, 1].map(j => g.o[j] + g.u[j] * old.r * W + v[j] * old.s * W) : g.o, u = old ? turn(g.u, old.a) : g.u, w0 = W * (old?.k || 1), half = (old ? old.len : 1.2) * W / 2;
     const passes = still || (!old && !m.miss) ? 2 : 1, t0 = performance.now(), r = measureNail(net, src, [at[0] + u[0] * half, at[1] + u[1] * half], u, w0, passes), d = r && [r.root[0] - g.o[0], r.root[1] - g.o[1]]; nnCost += .3 * ((performance.now() - t0) / passes - nnCost);
     const x = r && { r: (d[0] * g.u[0] + d[1] * g.u[1]) / W, s: (d[0] * v[0] + d[1] * v[1]) / W, k: r.w / W, a: Math.atan2(g.u[0] * r.u[1] - g.u[1] * r.u[0], g.u[0] * r.u[0] + g.u[1] * r.u[1]), len: r.len / W };
-    if (!x || Math.abs(x.r) > 1 || Math.abs(x.s) > .75 || Math.abs(x.a) > .5 || x.k < .4 || x.k > 1.7 || x.len < .45 || x.len > 3.4) { m.miss = (m.miss || 0) + 1; if (m.miss > 4) { m.net = null; m.nn = 0; } continue; } // 몇 번 거듭 놓치면 관절로 짐작한 자리로 돌아간다
+    if (!x || Math.abs(x.r) > 1 || Math.abs(x.s) > .75 || Math.abs(x.a) > .5 || x.k < .4 || x.k > 1.7 || x.len < .45 || x.len > 3.4) { m.miss = (m.miss || 0) + 1; if (m.miss > 4) m.nn = 0; continue; }
     m.miss = 0; m.nn = (m.nn || 0) + 1; if (!old) m.net = x; else for (const q in x) old[q] += (m.nn < 6 ? .4 : .2) * (x[q] - old[q]);
+    keep(m.ws ||= [], r.w / N.unit); keep(m.ls ||= [], r.len / r.w / Math.max(.55, g.L));
     m.look = readNailLight(r, m.look);
   }
-  for (const { N, m, g } of all) { if (!m.net) continue; N.raw = { ...N }; const q = m.net, v = [-g.u[1], g.u[0]], R = a => { const t = turn(a, q.a); return [t[0], t[1], a[2]]; };
+  for (const { N, m, g } of all) { if (!m.net) continue; N.raw = { ...N }; const q = m.net; if (m.miss > 4) for (const j of ['r', 's', 'a']) q[j] *= .9; // 거듭 놓치면 관절로 짐작한 자리로 천천히 돌아간다
+    // 손톱 너비는 손 크기에 대한 비율이 거의 일정하다. 비율만 천천히 고쳐서 한 번의 잘못 잰 값이나 관절의 떨림으로 크기가 바뀌지 않게 한다
+    m.k = settle(m, 'k', mid(m.ws), still); m.ratio = settle(m, 'ratio', mid(m.ls, .7), still, .12); m.z = still || m.z === undefined ? N.f[2] : m.z + .08 * (N.f[2] - m.z);
+    const lean = Math.sqrt(1 - m.z ** 2), wide = m.k * N.unit, v = [-g.u[1], g.u[0]], R = a => { const t = turn(a, q.a); return [t[0], t[1], a[2]]; };
+    // 깊이 값이 떨리면 손톱이 길어졌다 짧아졌다 하므로 앞뒤 기울기도 천천히 바꾼다
+    N.f = [g.u[0] * lean, g.u[1] * lean, m.z];
     N.at = [0, 1].map(j => g.o[j] + g.u[j] * q.r * N.w + v[j] * q.s * N.w); N.f = R(N.f); N.l = R(N.l); N.d = R(N.d);
     // 보이는 폭을 직접 쟀으니 손톱은 거의 정면으로 세운다. 관절로 짐작한 옆 돌림을 그대로 쓰면 엄지가 반쪽만 그려진다
-    const sg = -g.u[1] * N.l[0] + g.u[0] * N.l[1] < 0 ? -1 : 1, z = Math.max(-.32, Math.min(.32, N.l[2])), e = turn([v[0] * sg, v[1] * sg], q.a), c = Math.sqrt(1 - z * z), D = V.cross(N.f, [e[0] * c, e[1] * c, z]); N.l = [e[0] * c, e[1] * c, z]; N.d = V.mul(V.norm(D), D[2] > 0 ? -1 : 1); const lw = c; N.real = q.len * N.w / Math.max(.55, g.L); N.wide = q.k * N.w / lw; N.look = m.look; }
+    const sg = -g.u[1] * N.l[0] + g.u[0] * N.l[1] < 0 ? -1 : 1, z = Math.max(-.32, Math.min(.32, N.l[2])), e = turn([v[0] * sg, v[1] * sg], q.a), c = Math.sqrt(1 - z * z), D = V.cross(N.f, [e[0] * c, e[1] * c, z]); N.l = [e[0] * c, e[1] * c, z]; N.d = V.mul(V.norm(D), D[2] > 0 ? -1 : 1); const lw = c; N.real = m.ratio * wide; N.wide = wide / lw; N.look = m.look; }
 }
+const keep = (a, v) => { a.push(v); if (a.length > 15) a.shift(); }, mid = (a, q = .5) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * q + .5)];
+// 목표와 많이(너비 5%, 길이 12%) 벌어졌을 때만 움직이기 시작해 1% 안으로 들어오면 멈춘다
+function settle(m, key, to, now, far = .05) { const v = m[key]; if (!v || now) return to; const gap = Math.abs(to / v - 1), on = key + 'On'; m[on] = gap > (m[on] ? .01 : far); return m[on] ? v + .12 * (to - v) : v; }
 const turn = (a, t) => [a[0] * Math.cos(t) - a[1] * Math.sin(t), a[0] * Math.sin(t) + a[1] * Math.cos(t)];
 
 // 실제 손톱에 비친 빛을 읽는다. 픽셀을 그대로 옮기면 손톱 끝의 흰 선이나 이미 바른 네일 무늬까지 얼룩으로 묻어나서,

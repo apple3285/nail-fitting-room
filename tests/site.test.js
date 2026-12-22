@@ -105,3 +105,23 @@ test('평소 화면에서도 인식한 손톱 자리에 그리고, 맞춤 값을
   const w = at(await slide(p, 'fw', 120)); assert.ok(Math.abs(w.W - 1.2 * n.W) < 1e-6); await slide(p, 'fw', 100); await slide(p, 'fy', -30);
   const s = at(await slide(p, 'len', 0)); await p.close(); assert.ok((1.14 + 1.35 * s.len) * s.W + s.y >= s.real); // 뿌리 쪽으로 옮겨도 진짜 손톱 끝을 덮는다
 });
+
+test('손을 놓치거나 두 번 인식하거나 잘못 재도 손톱 크기가 튀지 않는다', async () => {
+  const p = await open();
+  const out = await p.evaluate(() => {
+    let T = 1e6, seed = 7; performance.now = () => T; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647 - .5;
+    // 손가락을 편 손. 손목에서 가운데 마디까지 200픽셀
+    const hand = (x0, z = 1) => { const q = [[0, 0], [-60, -40], [-100, -90], [-130, -130], [-150, -165]]; for (const [x, h] of [[-50, 195], [0, 200], [45, 190], [85, 170]]) for (const k of [0, 70, 115, 150]) q.push([x, -h - k]); return q.map(([x, y]) => ({ x: (x0 + x * z + rnd() * 3) / 1280, y: (600 + y * z + rnd() * 3) / 720, z: 0 })); };
+    const src = document.createElement('canvas'); let n = 0; measureNail = (net, s, c, u, w) => { n++; if (n % 7 === 0) return null; const W = 22 * zoom * (1 + rnd() * .3), o = 12 * zoom; return { root: [c[0] - u[0] * o, c[1] - u[1] * o], u, w: W, len: W * 1.3 * (1 + rnd() * .3) }; }; readNailLight = () => null;
+    let zoom = 1; const step = (list, dt = 66) => { T += dt; const h = solveHands(list, 1280, 720, null, false); refineNails({}, src, h, false); return h; };
+    const w = h => h.nails[2].wide * Math.hypot(h.nails[2].l[0], h.nails[2].l[1]), R = (x, z) => ({ lm: hand(x, z), right: true }), L = x => ({ lm: hand(x), right: false });
+    const ws = []; for (let i = 0; i < 160; i++) { const h = step([R(500)]); if (i > 60) ws.push(w(h[0])); }
+    const calm = (Math.max(...ws) - Math.min(...ws)) / ws[0], one = R(500), dup = step([one, { lm: one.lm.map(q => ({ ...q, x: q.x + .004 })), right: true }]).length, two = step([R(500), L(900)]).length;
+    const back = w(step([R(560)], 3000)[0]) / ws.at(-1); let far; for (let i = 0; i < 25; i++) { zoom = 1 + .4 * Math.min(1, i / 15); far = w(step([R(500, zoom)])[0]) / ws.at(-1); }
+    // 두 손을 보여 준 뒤 오른손, 왼손 차례로 사라졌다가 오른손이 왼손 자리에 나타나면 오른손의 기억을 쓴다
+    zoom = 1; for (let i = 0; i < 9; i++) step([R(500), L(900)]); const [mr, ml] = step([R(500), L(900)]).map(h => h.mem); step([L(900)]); step([L(900)], 700); const side = step([R(900)], 2000)[0].mem === mr && ml !== mr;
+    const jump = step([R(300)], 300)[0]; return { calm, dup, two, back, far, side, quick: jump.mem === mr, near: Math.abs(jump.nails[2].tip[0] - 300) };
+  });
+  await p.close(); assert.ok(out.calm < .06, `가만히 있을 때 ${out.calm}`); assert.strictEqual(out.dup, 1); assert.strictEqual(out.two, 2);
+  assert.ok(out.side && out.quick); assert.ok(out.near < 30, `빠르게 옮긴 손 ${out.near}`); assert.ok(Math.abs(out.back - 1) < .06, `다시 찾았을 때 ${out.back}`); assert.ok(Math.abs(out.far - 1.4) < .1, `가까이 왔을 때 ${out.far}`);
+});
