@@ -24,17 +24,26 @@ function lightTile(N, spec, shape, len, matte, plate, E) {
   // multiply 는 모양 바깥도 칠하므로 다시 모양대로 자른다
   lit.globalCompositeOperation = 'destination-in'; lit.fillStyle = '#000'; nailPath(lit, w, h, shape); lit.fill();
   lit.globalCompositeOperation = 'source-atop'; lit.fillStyle = hot; lit.fillRect(0, 0, w, h);
+  const real = E.real && N.look; if (real) realLight(real, N, w, h);
   // 피부와 맞닿는 뿌리와 옆선의 그늘
   let G = lit.createLinearGradient(0, 0, 0, w * .32); G.addColorStop(0, 'rgba(80,24,20,.17)'); G.addColorStop(1, 'rgba(50,12,14,0)'); lit.fillStyle = G; lit.fillRect(0, 0, w, w * .32);
   // 광택: 빛이 눈으로 튀어 오는 자리에만 생긴다
   const H = V.norm(V.add(E.L, [0, 0, -1])), hu = Math.atan2(V.dot(H, N.l), V.dot(H, N.d)), x = w * (.5 + Math.sin(hu) / Math.sin(BEND) / 2), y = Math.min(h * .72, w * (.62 + V.dot(H, N.f) * .7)), on = c01(1.6 - Math.abs(hu) / BEND) * c01(V.dot(H, N.d) * 1.5);
   if (on > 0) {
     const blob = (rx, ry, al, core) => { lit.save(); lit.translate(x, y); lit.scale(rx, ry); const q = lit.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, `rgba(255,255,255,${al * on})`); q.addColorStop(core, `rgba(255,255,255,${al * on * .75})`); q.addColorStop(1, 'rgba(255,255,255,0)'); lit.fillStyle = q; lit.fillRect(-1, -1, 2, 2); lit.restore(); };
-    if (matte) blob(w * .55, w * .9, .13, .3); else { blob(w * .34, w * .85, .2, .2); blob(w * .085, w * .4, .8, .45); }
+    if (matte) blob(w * .55, w * .9, .13, .3); else { const k = real ? .8 : 1; blob(w * .34, w * .85, .2 * k, .2); blob(w * .085, w * .4, .8 * k, .45); }
   }
   // 두께면과 그림자에 쓰는 어두운 실루엣
   rim.globalCompositeOperation = 'source-over'; rim.drawImage(litC, 0, 0); rim.globalCompositeOperation = 'source-atop'; rim.fillStyle = 'rgba(22,6,10,.42)'; rim.fillRect(0, 0, w, h);
   return h;
+}
+
+// 실제 손톱에서 읽은 큰 명암을 디자인 위에 옮긴다. 손톱보다 길게 뻗은 부분은 끝의 밝기를 이어 간다
+const relC = mkc(8, 12), rel = relC.getContext('2d'), relD = rel.createImageData(8, 12);
+function realLight(q, N, w, h) {
+  for (let i = 0; i < 96; i++) { const m = q.mul[i], o = i * 4; relD.data[o] = relD.data[o + 1] = relD.data[o + 2] = m < 1 ? 28 : 255; relD.data[o + 3] = m < 1 ? 255 * (1 - m) * .9 : 255 * (m - 1) * 1.1; } rel.putImageData(relD, 0, 0);
+  const flip = -N.f[1] * N.l[0] + N.f[0] * N.l[1] < 0 ? -1 : 1, H = Math.min(h, q.len * w); lit.save(); lit.globalCompositeOperation = 'source-atop'; lit.imageSmoothingEnabled = true; lit.imageSmoothingQuality = 'high'; lit.translate(w / 2, 0); lit.scale(flip, 1);
+  lit.drawImage(relC, .5, .5, 7, 11, -w / 2, 0, w, H); if (h > H) lit.drawImage(relC, .5, 11.4, 7, .1, -w / 2, H, w, h - H); lit.restore();
 }
 
 // 2) 타일을 원통 곡면 위의 작은 조각들로 나눠 그린다
