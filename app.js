@@ -149,16 +149,24 @@ function shoot() {
   g.fillText([SHAPES.find(s => s[0] === S.shape)[1], $('lenO').textContent, S.matte ? '무광' : '유광'].join(' · '), 34 * q, H + 112 * q, W * .55);
   S.nails.forEach((s, i) => { const t = nailTile(s, S.shape, S.len / 100, S.matte, 0, i), h = 118 * q, w = h * t.width / t.height; g.save(); g.translate(W - (5 - i) * 76 * q - 14 * q, H + 134 * q); g.scale(1, -1); g.drawImage(t, 0, 0, Math.min(w, 62 * q), Math.min(w, 62 * q) * t.height / t.width); g.restore(); });
   const f = $('flash'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 60);
-  shots.unshift({ url: c.toDataURL('image/jpeg', .92), c, name: S.name }); shots.length = Math.min(shots.length, 12); gallery(); say('사진첩에 담았어요.');
+  const url = c.toDataURL('image/jpeg', .92), bin = atob(url.split(',')[1]), buf = Uint8Array.from(bin, x => x.charCodeAt(0));
+  // 캔버스는 휴대폰이 나중에 비워 버릴 수 있어 찍는 순간 JPEG 파일로 굳혀 둔다
+  shots.unshift({ url, file: new File([buf], `nail-${Date.now()}.jpg`, { type: 'image/jpeg' }), name: S.name }); c.width = c.height = 0; shots.length = Math.min(shots.length, 12); gallery(); say('사진첩에 담았어요.');
 }
 function gallery() {
   document.querySelector('[data-t=gal]').textContent = shots.length ? `사진첩 ${shots.length}` : '사진첩';
-  $('gal').replaceChildren(...shots.map((s, i) => { const f = document.createElement('figure'), im = new Image(), r = document.createElement('div'); im.src = s.url; im.alt = s.name + ' 착용 사진'; r.className = 'row'; const sv = document.createElement('button'), x = document.createElement('button'); sv.className = x.className = 'btn'; sv.textContent = '저장'; x.textContent = '삭제'; sv.onclick = () => saveShot(s, sv); x.onclick = () => { shots.splice(i, 1); gallery(); }; r.append(sv, x); f.append(im, r); return f; }));
+  $('gal').replaceChildren(...shots.map((s, i) => { const f = document.createElement('figure'), im = new Image(), r = document.createElement('div'); im.src = s.url; im.alt = s.name + ' 착용 사진'; r.className = 'row'; const sv = document.createElement('button'), x = document.createElement('button'); sv.className = x.className = 'btn'; sv.textContent = '저장'; x.textContent = '삭제'; sv.onclick = () => saveShot(s, sv); x.onclick = () => { shots.splice(i, 1); gallery(); }; r.append(sv); if (canShare) { const sh = document.createElement('button'); sh.className = 'btn'; sh.textContent = '공유'; sh.onclick = () => shareShot(s); r.append(sh); } r.append(x); f.append(im, r); return f; }));
 }
 async function saveShot(s, b) {
-  const file = `nail-${Date.now()}.jpg`, blob = await new Promise(r => s.c.toBlob(r, 'image/jpeg', .92));
-  try { if (dl) await dl.save({ filename: file, data: blob }); else if (!window.claude) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; a.click(); } else { b.textContent = '사진을 길게 눌러 저장'; return; } b.textContent = '저장됨'; } catch { b.textContent = '다시 저장'; }
+  try {
+    if (dl) await dl.save({ filename: s.file.name, data: s.file });
+    else if (!window.claude) { const a = document.createElement('a'), u = URL.createObjectURL(s.file); a.href = u; a.download = s.file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+    else { b.textContent = '사진을 길게 눌러 저장'; return; }
+    b.textContent = '저장됨';
+  } catch { b.textContent = '다시 저장'; }
 }
+async function shareShot(s) { try { await navigator.share({ files: [s.file], title: s.name }); } catch (e) { if (e.name !== 'AbortError') say('공유를 열지 못했어요. 저장한 뒤 보내 주세요.'); } }
+const canShare = (() => { try { return !!navigator.canShare?.({ files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] }); } catch { return false; } })();
 window.claude?.use?.('downloads').then(d => dl = d).catch(() => {});
 async function trigger() {
   if (!timer || mode !== 'cam') return shoot(); if (!$('count').hidden) return;
