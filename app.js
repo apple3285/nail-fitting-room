@@ -76,7 +76,7 @@ onHands = r => {
   render(); tone();
 };
 async function ready() {
-  if (engine) return; $('load').hidden = false; $('loadTxt').textContent = '손 인식 준비 중 (처음 한 번, 약 16MB)';
+  if (engine) return; $('load').hidden = false; $('loadTxt').textContent = '손 인식 준비 중' + (await engineSaved() ? '' : ' (처음 한 번, 약 10MB)');
   try { await loadEngine(p => { $('bar').style.width = p * 100 + '%'; if (p >= 1) $('loadTxt').textContent = '거의 다 됐어요'; }); } finally { $('load').hidden = true; }
 }
 function setMode(m) { mode = m; bare = false; $('dockDemo').hidden = m !== 'demo'; $('dockLive').hidden = m === 'demo'; $('flip').hidden = $('timer').hidden = m !== 'cam'; view.classList.toggle('contain', m === 'photo'); view.classList.toggle('demo', m === 'demo'); if (m === 'demo') render(); }

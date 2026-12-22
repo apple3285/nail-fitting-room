@@ -38,3 +38,11 @@ test('사진에서 손을 못 찾으면 기준을 낮추고, 가운데를 확대
   assert.deepStrictEqual(out.lm, { x: .5, y: .375, z: .1 }); // 확대한 좌표를 원래 사진 좌표로 되돌린다
   assert.strictEqual(out.conf, .55); assert.strictEqual(out.left, null);
 });
+
+test('다시 방문하면 인식 파일을 새로 받지 않는다', async () => {
+  const big = f => /\.part\d$|binarypb$/.test(f); let p = await open(); hits = [];
+  await p.evaluate(() => loadEngine(() => {}).then(() => 1)); assert.strictEqual(hits.filter(big).length, 7);
+  await p.waitForFunction(() => engineSaved()); await p.close();
+  p = await open(); hits = []; const last = await p.evaluate(async () => { let v; await loadEngine(x => v = x); return v; });
+  await p.close(); assert.deepStrictEqual(hits.filter(big), []); assert.strictEqual(last, 1);
+});

@@ -3,17 +3,30 @@ const LIB = '';
 // 큰 파일은 .part0, .part1 로 나눠 두고 여기서 합친다
 const PARTS = { 'hands.binarypb': [''] }, partsOf = f => PARTS[f] || ['.part0', '.part1'];
 const FILES = ['hands_solution_simd_wasm_bin.wasm', 'hand_landmark_full.tflite', 'hands_solution_packed_assets.data', 'hands.binarypb'];
+const SIZES = { 'hands_solution_simd_wasm_bin.wasm.part0': 3500000, 'hands_solution_simd_wasm_bin.wasm.part1': 2526259, 'hand_landmark_full.tflite.part0': 3500000, 'hand_landmark_full.tflite.part1': 1978688, 'hands_solution_packed_assets.data.part0': 3500000, 'hands_solution_packed_assets.data.part1': 826731, 'hands.binarypb': 550 };
 let engine = null, enginePromise = null, onHands = null, collect = null;
+
+// 받은 인식 파일을 브라우저에 저장해 두고 다음 방문부터 그대로 쓴다. 파일을 바꾸면 STORE 의 숫자를 올린다
+const STORE = 'nail-engine-v1';
+const openStore = async () => { try { return await caches.open(STORE); } catch { return null; } }; // 시크릿 창 등 저장이 막힌 곳에서는 매번 받는다
+async function savedPart(st, name) { try { const b = await (await st?.match(LIB + name))?.blob(); return b?.size === SIZES[name] ? b : null; } catch { return null; } }
+async function engineSaved() { const st = await openStore(); return !!st && (await Promise.all(Object.keys(SIZES).map(async f => !!await st.match(LIB + f).catch(() => null)))).every(Boolean); }
+async function getPart(st, name, add) {
+  const old = await savedPart(st, name); if (old) { add(old.size); return old; }
+  const r = await realFetch(LIB + name, { cache: 'no-cache' }); if (!r.ok) throw new Error(name + ' ' + r.status);
+  const rd = r.body.getReader(), out = []; for (;;) { const { done, value } = await rd.read(); if (done) break; out.push(value); add(value.length); }
+  const b = new Blob(out); if (b.size !== SIZES[name]) throw new Error(name + ' 크기가 다름: ' + b.size);
+  st?.put(LIB + name, new Response(b)).catch(() => {}); return b; // 저장 공간이 모자라도 이번 사용에는 지장이 없다
+}
 
 function loadEngine(progress) {
   return enginePromise ||= (async () => {
     // 큰 파일을 먼저 받아 실제 진행률을 보여 준다
-    const sizes = [6026259, 5478688, 4326731, 550], total = sizes.reduce((a, b) => a + b), store = {}; let got = 0;
+    const total = Object.values(SIZES).reduce((a, b) => a + b), store = {}, st = await openStore(); let got = 0;
+    const add = n => { got += n; progress(Math.min(1, got / total)); };
+    if (st) caches.keys().then(ks => ks.forEach(k => k.startsWith('nail-engine-') && k !== STORE && caches.delete(k))).catch(() => {});
     await Promise.all(FILES.map(async f => {
-      const parts = (await Promise.all(partsOf(f).map(async x => {
-        const r = await realFetch(LIB + f + x); if (!r.ok) throw new Error(f + x + ' ' + r.status);
-        const rd = r.body.getReader(), out = []; for (;;) { const { done, value } = await rd.read(); if (done) return out; out.push(value); got += value.length; progress(Math.min(1, got / total)); }
-      }))).flat();
+      const parts = await Promise.all(partsOf(f).map(x => getPart(st, f + x, add)));
       store[f] = new Blob(parts, { type: f.endsWith('wasm') ? 'application/wasm' : 'application/octet-stream' });
     }));
     window.fetch = (u, o) => { const k = String(u?.url || u).split('/').pop().split('?')[0]; return store[k] ? Promise.resolve(new Response(store[k], { headers: { 'Content-Type': store[k].type } })) : realFetch(u, o); };
