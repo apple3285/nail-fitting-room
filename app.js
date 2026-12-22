@@ -1,0 +1,197 @@
+{
+const $ = id => document.getElementById(id), KEY = 'nailroom.v1', FN = ['엄지', '검지', '중지', '약지', '소지'];
+const clone = x => JSON.parse(JSON.stringify(x));
+const FIT0 = { fw: 100, fy: 0, fx: 0, fauto: true, fhide: true, fmir: true };
+let S = { name: PRESETS[16].name, nails: clone(PRESETS[16].nails), shape: 'almond', len: 45, matte: false, skin: SKINS[1], mine: [], ...FIT0 };
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o?.nails?.length === 5) S = { ...S, ...o }; } catch {}
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+let mode = 'demo', finger = -1, ab = 'a', cat = 'all', hist = [], bare = false, facing = 'user', timer = false, autoT = 0, busy = false;
+let hands = [], skinNow = null, stream = null, token = 0, shots = [], dl = null;
+const view = $('view'), vc = view.getContext('2d'), frame = document.createElement('canvas'), fc = frame.getContext('2d');
+const probeC = document.createElement('canvas'), pc = probeC.getContext('2d', { willReadFrequently: true });
+const video = document.createElement('video'); video.playsInline = true; video.muted = true;
+const say = t => { if ($('msg').textContent !== t) $('msg').textContent = t; };
+const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+
+/* 손톱 그리기 */
+function drawNail(c, N, bareNail) {
+  const live = mode !== 'demo', fit = live && !S.fauto ? { dx: 0, w: 1, e: .5 } : N.fit, W = N.w * fit.w * (live ? S.fw / 100 : 1);
+  const al = live && S.fhide ? ease(.16, .42, N.face) : 1; if (al <= 0) return;
+  const spec = bareNail ? { k: 'syrup', a: '#fbe3dc', b: '#fff' } : S.nails[N.i], len = bareNail ? 0 : S.len / 100;
+  const t = nailTile(spec, bareNail ? 'round' : S.shape, len, bareNail ? false : S.matte, N.l[2] * 1.1 + N.f[2] * .35, N.i);
+  const ln = Math.hypot(N.l[0], N.l[1]) || 1, sx = fit.dx * N.w + (live ? S.fx / 100 * W : 0), y0 = fit.e * N.w - 1.12 * W + (live ? S.fy / 100 * W : 0), lift = live ? .18 * N.w : 0, k = W / TW;
+  const ox = N.tip[0] + N.l[0] / ln * sx + N.f[0] * y0 + N.d[0] * lift - N.l[0] * W / 2, oy = N.tip[1] + N.l[1] / ln * sx + N.f[1] * y0 + N.d[1] * lift - N.l[1] * W / 2;
+  c.save(); c.transform(N.l[0] * k, N.l[1] * k, N.f[0] * k, N.f[1] * k, ox, oy); c.globalAlpha = al;
+  c.lineJoin = 'round'; nailPath(c, t.width, t.height, bareNail ? 'round' : S.shape); c.strokeStyle = 'rgba(70,20,15,.2)'; c.lineWidth = 7; c.stroke();
+  c.imageSmoothingQuality = 'high'; c.drawImage(t, 0, 0);
+  if (N.light < .98) { c.fillStyle = `rgba(20,8,12,${Math.min(.6, 1 - N.light)})`; nailPath(c, t.width, t.height, S.shape); c.fill(); }
+  c.restore();
+}
+let tiltDemo = 0;
+function render() {
+  if (mode === 'demo') {
+    if (view.width !== 1200 || view.height !== 900) { view.width = 1200; view.height = 900; }
+    drawDemo(vc, S.skin, S.nails); demoNails(tiltDemo).forEach(N => { drawNail(vc, N, true); if (!bare) drawNail(vc, N); }); return;
+  }
+  if (view.width !== frame.width || view.height !== frame.height) { view.width = frame.width; view.height = frame.height; }
+  vc.save(); if (mode === 'cam' && S.fmir && facing === 'user') { vc.translate(view.width, 0); vc.scale(-1, 1); }
+  vc.drawImage(frame, 0, 0);
+  if (!bare) for (const h of hands) [...h.nails].sort((a, b) => b.tip[2] - a.tip[2]).forEach(N => drawNail(vc, N));
+  vc.restore();
+}
+/* 샘플 손: 포인터를 움직이면 빛이 따라 움직인다 */
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches; let ptr = null, last = 0;
+view.addEventListener('pointermove', e => { const r = view.getBoundingClientRect(); ptr = ((e.clientX - r.left) / r.width - .5) * 1.3; if (still && mode === 'demo') { tiltDemo = ptr; render(); } });
+view.addEventListener('pointerleave', () => ptr = null);
+(function tick(t) { requestAnimationFrame(tick); if (still || mode !== 'demo' || t - last < 45 || document.hidden) return; last = t; const to = ptr ?? Math.sin(t / 1500) * .45, nx = tiltDemo + (to - tiltDemo) * .2; if (Math.round(nx * 28) !== Math.round(tiltDemo * 28)) { tiltDemo = nx; render(); } else tiltDemo = nx; })(0);
+
+/* 인식 결과 */
+onHands = r => {
+  if (mode !== 'cam' && mode !== 'photo') return;
+  const W = r.image.width, H = r.image.height; if (frame.width !== W || frame.height !== H) { frame.width = W; frame.height = H; }
+  fc.drawImage(r.image, 0, 0, W, H);
+  const list = (r.multiHandLandmarks || []).map((lm, i) => ({ lm, right: r.multiHandedness[i].label === 'Left' }));
+  let probe = null;
+  if (list.length) { const k = Math.min(1, 640 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k); if (probeC.width !== w || probeC.height !== h) { probeC.width = w; probeC.height = h; } pc.drawImage(frame, 0, 0, w, h); probe = { data: pc.getImageData(0, 0, w, h).data, W: w, H: h, k }; }
+  hands = solveHands(list, W, H, probe, mode === 'photo');
+  let front = 0, dark = false;
+  for (const h of hands) { if (h.skin) { const y = .3 * h.skin[0] + .59 * h.skin[1] + .11 * h.skin[2]; dark = y < 55; const li = Math.max(.5, Math.min(1, .55 + y / 300)); h.nails.forEach(n => n.light = li); skinNow = h.skin; } front += h.nails.filter(n => n.face > .3).length; }
+  if (mode === 'cam') say(!hands.length ? '손등이 화면에 다 들어오게 비춰 주세요.' : !front && S.fhide ? '손바닥이 보여요. 손등 쪽으로 돌려 주세요.' : dark ? '조금 더 밝은 곳이면 색이 정확해요.' : `${S.name} 착용 중`);
+  render(); tone();
+};
+async function ready() {
+  if (engine) return; $('load').hidden = false; $('loadTxt').textContent = '손 인식 준비 중 (처음 한 번, 약 16MB)';
+  try { await loadEngine(p => { $('bar').style.width = p * 100 + '%'; if (p >= 1) $('loadTxt').textContent = '거의 다 됐어요'; }); } finally { $('load').hidden = true; }
+}
+function setMode(m) { mode = m; bare = false; $('dockDemo').hidden = m !== 'demo'; $('dockLive').hidden = m === 'demo'; $('flip').hidden = $('timer').hidden = m !== 'cam'; view.classList.toggle('contain', m === 'photo'); view.classList.toggle('demo', m === 'demo'); if (m === 'demo') render(); }
+function stopCam() { token++; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; hands = []; }
+async function startCam() {
+  if (busy) return; busy = true; $('camOn').disabled = true;
+  try {
+    stopCam();
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotAllowedError' });
+    try { sessionStorage.setItem('nailcam', Date.now()); } catch {}
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    try { sessionStorage.removeItem('nailcam'); } catch {}
+    video.srcObject = stream; await video.play(); await ready(); if (!stream) return;
+    tracks = []; const my = ++token; setMode('cam'); say('손등이 화면에 다 들어오게 비춰 주세요.');
+    stream.getVideoTracks()[0].onended = () => { if (my === token) { stopCam(); setMode('demo'); say('카메라 연결이 끊겼어요. 다시 켜 주세요.'); } };
+    (async () => { while (my === token) { if (video.readyState >= 2 && !document.hidden) await engine.send({ image: video }); await new Promise(r => requestAnimationFrame(r)); } })().catch(err => { console.error(err); if (my === token) { stopCam(); setMode('demo'); say('손 인식이 멈췄어요. 카메라를 다시 켜 주세요.'); } });
+  } catch (e) {
+    console.error(e); stopCam(); setMode('demo');
+    say(e.name === 'NotAllowedError' ? '여기서는 카메라를 쓸 수 없거나 권한이 꺼져 있어요. Chrome·Safari에서 이 페이지를 열어 카메라를 허용하거나, 손 사진을 올려 주세요.' : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? '연결된 카메라를 찾지 못했어요. 손 사진으로도 입혀 볼 수 있어요.' : e.name === 'NotReadableError' ? '다른 앱이 카메라를 쓰고 있어요. 닫고 다시 켜 주세요.' : '손 인식을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
+  } finally { busy = false; $('camOn').disabled = false; }
+}
+async function usePhoto(file) {
+  if (!file) return;
+  try {
+    const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => { throw Object.assign(new Error(), { name: 'Img' }); });
+    stopCam(); await ready(); const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    tracks = []; setMode('photo'); say('손톱을 찾는 중이에요.'); engine.reset(); for (let i = 0; i < 3; i++) await engine.send({ image: c });
+    say(hands.length ? (hands.some(h => h.nails.some(n => n.face > .3)) || !S.fhide ? `${S.name} 착용 중` : '손바닥 사진 같아요. 손등 사진을 올려 주세요.') : '사진에서 손을 찾지 못했어요. 손등 전체가 나온 밝은 사진을 올려 주세요.');
+  } catch (e) { console.error(e); setMode('demo'); say(e.name === 'Img' ? '이 사진 형식은 열 수 없어요. JPG나 PNG로 올려 주세요.' : '손 인식을 불러오지 못했어요. 잠시 후 다시 올려 주세요.'); }
+}
+
+/* 상태 변경 */
+const LK = ['name', 'nails', 'shape', 'len', 'matte'], look = () => clone(Object.fromEntries(LK.map(k => [k, S[k]])));
+function change(fn, coalesce) { const now = Date.now(); if (!coalesce || hist.key !== coalesce || now - hist.t > 900) { hist.push(look()); if (hist.length > 50) hist.shift(); } hist.key = coalesce; hist.t = now; fn(); store(); ui(); render(); if (mode === 'photo') say(`${S.name} 착용 중`); }
+const each = fn => S.nails.forEach((q, i) => { if (finger < 0 || finger === i) fn(q, i); });
+const icon = (spec, shape = S.shape, len = S.len / 100, f = 2) => { const t = nailTile(spec, shape, len, S.matte, 0, f), c = document.createElement('canvas'); c.width = t.width; c.height = t.height; c.getContext('2d').drawImage(t, 0, 0); return c; };
+function setCard(L) { // 네일 팁 5개를 손끝처럼 배열. 위쪽이 손톱 끝
+  const c = document.createElement('canvas'); const ln = (L.len ?? S.len) / 100, z = Math.min(1, 1.75 / nailRatio(ln)); c.width = 300; c.height = 118; const g = c.getContext('2d');
+  [[0, 44, .34], [1, 16, .39], [2, 4, .41], [3, 13, .39], [4, 36, .32]].map(([i, y, s]) => [i, y, s * z]).forEach(([i, y, s], j) => { const t = nailTile(L.nails[i], L.shape || S.shape, (L.len ?? S.len) / 100, L.matte ?? S.matte, 0, i), h = t.height * s; g.save(); g.translate(30 + j * 60, y + h); g.scale(1, -1); g.drawImage(t, -TW * s / 2, 0, TW * s, h); g.restore(); }); return c;
+}
+const press = (el, on) => el.setAttribute('aria-pressed', !!on);
+function btn(label, on, fn, art) { const b = document.createElement('button'); if (art) b.append(art); b.append(label); press(b, on); b.onclick = fn; return b; }
+const CATS = [['all', '전체'], ['simple', '심플'], ['french', '프렌치'], ['shine', '반짝이'], ['art', '아트']];
+function sameLook(L) { return JSON.stringify(L.nails) === JSON.stringify(S.nails); }
+function wear(L) { change(() => { S.nails = clone(L.nails); S.name = L.name; for (const k of ['shape', 'len', 'matte']) if (L[k] !== undefined) S[k] = L[k]; }); }
+function ui() {
+  const y = document.querySelector('.body').scrollTop, foc = document.activeElement, box = foc?.closest?.('.cards,.kinds,.sw,.chips,.fing'), at = box ? [...box.querySelectorAll('button')].indexOf(foc) : -1;
+  $('undo').disabled = !hist.length;
+  $('cats').replaceChildren(...CATS.map(([k, t]) => btn(t, cat === k, () => { cat = k; ui(); })));
+  const card = (L, i, mine) => { const d = document.createElement('div'), b = btn(L.name, sameLook(L), () => wear(L), setCard(L)); b.className = 'pick'; d.append(b); if (mine) { const x = document.createElement('button'); x.className = 'del'; x.textContent = '×'; x.setAttribute('aria-label', L.name + ' 찜 삭제'); x.onclick = () => { S.mine.splice(i, 1); store(); ui(); }; d.append(x); } return d; };
+  $('looks').replaceChildren(...PRESETS.filter(p => cat === 'all' || p.cat === cat).map(p => card(p)));
+  $('mineH').hidden = !S.mine.length; $('mine').replaceChildren(...S.mine.map((L, i) => card(L, i, true)));
+  $('fing').replaceChildren(btn('전체', finger < 0, () => { finger = -1; ui(); }), ...FN.map((t, i) => { const ic = icon(S.nails[i], S.shape, S.len / 100, i); ic.style.transform = 'scaleY(-1)'; return btn(t, finger === i, () => { finger = i; ui(); }, ic); }));
+  const cur = S.nails[finger < 0 ? 2 : finger];
+  $('kinds').replaceChildren(...KINDS.map(([k, t]) => { const ic = icon({ ...cur, k }, 'round', .3); ic.style.transform = 'scaleY(-1)'; return btn(t, finger < 0 ? S.nails.every(q => q.k === k) : cur.k === k, () => change(() => { each(q => { q.k = k; if (q.a.toLowerCase() === q.b.toLowerCase()) q.b = '#ffffff'; }); S.name = '나만의 네일'; }), ic); }));
+  $('ab').querySelectorAll('button').forEach(b => { press(b, b.dataset.ab === ab); b.onclick = () => { ab = b.dataset.ab; ui(); }; });
+  const sw = (h, on) => { const b = btn('', on, () => color(h)); b.style.background = h; b.setAttribute('aria-label', '색 ' + h); return b; };
+  $('sw').replaceChildren(...COLORS.map(h => sw(h, rgb(cur[ab]).join() === rgb(h).join()))); $('pickc').value = '#' + rgb(cur[ab]).map(v => v.toString(16).padStart(2, '0')).join('');
+  $('shapes').replaceChildren(...SHAPES.map(([k, t]) => { const ic = icon(cur, k, Math.max(.35, S.len / 100)); ic.style.transform = 'scaleY(-1)'; return btn(t, S.shape === k, () => change(() => S.shape = k), ic); }));
+  $('len').value = S.len; $('lenO').textContent = S.len < 12 ? '숏' : S.len < 40 ? '미디엄' : S.len < 72 ? '롱' : '엑스트라';
+  $('fin').querySelectorAll('button').forEach(b => { press(b, S.matte === !!+b.dataset.m); b.onclick = () => change(() => S.matte = !!+b.dataset.m); });
+  for (const k of ['fw', 'fy', 'fx']) { $(k).value = S[k]; $(k + 'O').textContent = k === 'fw' ? S[k] + '%' : (S[k] > 0 ? '+' : '') + S[k]; }
+  for (const k of ['fauto', 'fhide', 'fmir']) $(k).checked = S[k];
+  $('skins').replaceChildren(...SKINS.map((h, i) => { const b = btn('', S.skin === h, () => { S.skin = h; store(); ui(); render(); }); b.style.background = h; b.setAttribute('aria-label', `샘플 피부색 ${i + 1}`); return b; }));
+  toneKey = ''; tone(); document.querySelector('.body').scrollTop = y; if (at >= 0) box.querySelectorAll('button')[at]?.focus({ preventScroll: true });
+}
+function color(h, co) { change(() => { each(q => q[ab] = h); S.name = '나만의 네일'; }, co); }
+
+/* 피부톤 추천 */
+let toneKey = '';
+const TONES = { cool: [['#d8294c', '#f0b7c1', '#8fb7e8', '#8d5a9e', '#b9bdc6', '#1f3159'], ['#a80d2c', '#dd6a80', '#5c0b25', '#2747c9', '#c9b3e6', '#ffffff'], ['#c2185b', '#ffffff', '#c9b3e6', '#2747c9', '#b9bdc6', '#5c0b25']], neutral: [['#dd6a80', '#fbe9e4', '#8a6552', '#a80d2c', '#5f8f6b', '#e2bb78'], ['#a80d2c', '#8a6552', '#0f3b32', '#f0b7c1', '#e2bb78', '#1d1a1f'], ['#ff5b5b', '#e2bb78', '#ffffff', '#5c0b25', '#0f3b32', '#f0b7c1']], warm: [['#ff9a86', '#ff5b5b', '#e2bb78', '#8a6552', '#5f8f6b', '#fbe9e4'], ['#c98237', '#ff5b5b', '#5e3420', '#0f3b32', '#e2bb78', '#a80d2c'], ['#ffe08a', '#ff5b5b', '#e2bb78', '#ffffff', '#c98237', '#5f8f6b']] };
+function lab(c) { let [r, g, b] = c.map(v => (v /= 255) > .04045 ? ((v + .055) / 1.055) ** 2.4 : v / 12.92); const f = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116, x = f((.4124 * r + .3576 * g + .1805 * b) / .9505), y = f(.2126 * r + .7152 * g + .0722 * b), z = f((.0193 * r + .1192 * g + .9505 * b) / 1.089); return [116 * y - 16, 500 * (x - y), 200 * (y - z)]; }
+function tone() {
+  const src = mode === 'demo' ? rgb(S.skin) : skinNow, el = $('toneTxt'); if (!src) return;
+  const [L, a, b] = lab(src), hue = Math.atan2(b, a) * 180 / Math.PI, u = hue < 50 ? 'cool' : hue > 61 ? 'warm' : 'neutral', d = L > 70 ? 0 : L > 48 ? 1 : 2, key = u + d + mode;
+  if (key === toneKey) return; toneKey = key;
+  el.textContent = `${mode === 'demo' ? '샘플 손' : '지금 조명에서 내 손'}은 ${['밝은', '중간 밝기의', '깊은'][d]} ${{ cool: '쿨톤', neutral: '중간 톤', warm: '웜톤' }[u]} 쪽이에요. ${mode === 'demo' ? '카메라를 켜면 내 손으로 다시 골라 드려요.' : '조명 색에 따라 달라질 수 있으니 자연광에서 보면 더 정확해요.'}`;
+  $('tone').replaceChildren(...TONES[u][d].map(h => { const x = btn('', false, () => { ab = 'a'; color(h); }); x.style.background = h; x.setAttribute('aria-label', '추천 색 ' + h); return x; }));
+}
+
+/* 촬영: 사진 아래에 네일숍용 주문 정보를 붙인다 */
+function shoot() {
+  const W = Math.max(900, Math.min(1600, view.width)), k = W / view.width, H = Math.round(view.height * k), strip = Math.round(W * .17), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = W; c.height = H + strip;
+  g.drawImage(view, 0, 0, W, H); g.fillStyle = '#fff'; g.fillRect(0, H, W, strip); g.fillStyle = '#3d0614'; const q = strip / 150;
+  g.font = `${46 * q}px Jua, sans-serif`; g.fillText(S.name, 34 * q, H + 68 * q, W * .55); g.font = `${26 * q}px 'Gothic A1', sans-serif`;
+  g.fillText([SHAPES.find(s => s[0] === S.shape)[1], $('lenO').textContent, S.matte ? '무광' : '유광'].join(' · '), 34 * q, H + 112 * q, W * .55);
+  S.nails.forEach((s, i) => { const t = nailTile(s, S.shape, S.len / 100, S.matte, 0, i), h = 118 * q, w = h * t.width / t.height; g.save(); g.translate(W - (5 - i) * 76 * q - 14 * q, H + 134 * q); g.scale(1, -1); g.drawImage(t, 0, 0, Math.min(w, 62 * q), Math.min(w, 62 * q) * t.height / t.width); g.restore(); });
+  const f = $('flash'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 60);
+  shots.unshift({ url: c.toDataURL('image/jpeg', .92), c, name: S.name }); shots.length = Math.min(shots.length, 12); gallery(); say('사진첩에 담았어요.');
+}
+function gallery() {
+  document.querySelector('[data-t=gal]').textContent = shots.length ? `사진첩 ${shots.length}` : '사진첩';
+  $('gal').replaceChildren(...shots.map((s, i) => { const f = document.createElement('figure'), im = new Image(), r = document.createElement('div'); im.src = s.url; im.alt = s.name + ' 착용 사진'; r.className = 'row'; const sv = document.createElement('button'), x = document.createElement('button'); sv.className = x.className = 'btn'; sv.textContent = '저장'; x.textContent = '삭제'; sv.onclick = () => saveShot(s, sv); x.onclick = () => { shots.splice(i, 1); gallery(); }; r.append(sv, x); f.append(im, r); return f; }));
+}
+async function saveShot(s, b) {
+  const file = `nail-${Date.now()}.jpg`, blob = await new Promise(r => s.c.toBlob(r, 'image/jpeg', .92));
+  try { if (dl) await dl.save({ filename: file, data: blob }); else if (!window.claude) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; a.click(); } else { b.textContent = '사진을 길게 눌러 저장'; return; } b.textContent = '저장됨'; } catch { b.textContent = '다시 저장'; }
+}
+window.claude?.use?.('downloads').then(d => dl = d).catch(() => {});
+async function trigger() {
+  if (!timer || mode !== 'cam') return shoot(); if (!$('count').hidden) return;
+  for (let i = 3; i; i--) { $('count').hidden = false; $('count').textContent = i; await new Promise(r => setTimeout(r, 1000)); } $('count').hidden = true; if (mode === 'cam') shoot();
+}
+
+/* 연결 */
+$('camOn').onclick = () => { facing = matchMedia('(pointer:coarse)').matches ? 'environment' : 'user'; startCam(); };
+// 버튼에 다가가면 미리 받아 두어 바로 켜지게 한다
+for (const id of ['camOn', 'photoBtn']) $(id).addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !engine && !enginePromise) loadEngine(p => { $('bar').style.width = p * 100 + '%'; }).then(() => { if (mode === 'demo') say('손 인식 준비 완료. 이제 바로 입혀 볼 수 있어요.'); }).catch(e => console.error('engine', e)); });
+$('photoBtn').onclick = () => $('photo').click(); $('photo').onchange = e => { usePhoto(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); usePhoto([...e.dataTransfer.files].find(f => f.type.startsWith('image/'))); });
+$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
+$('stop').onclick = () => { stopCam(); setMode('demo'); say('샘플 손으로 돌아왔어요.'); toneKey = ''; tone(); };
+$('timer').onclick = () => { timer = !timer; press($('timer'), timer); };
+$('shot').onclick = $('shot2').onclick = trigger;
+const cmp = on => { if (bare !== on) { bare = on; render(); } }, cb = $('compare');
+cb.onpointerdown = e => { cb.setPointerCapture(e.pointerId); cmp(true); }; cb.onpointerup = cb.onpointercancel = cb.onblur = () => cmp(false); cb.oncontextmenu = e => e.preventDefault();
+cb.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); cmp(true); } }; cb.onkeyup = () => cmp(false);
+$('undo').onclick = () => { const L = hist.pop(); if (L) { Object.assign(S, L); hist.key = ''; store(); ui(); render(); } };
+$('rand').onclick = () => change(() => {
+  const R = a => a[Math.floor(Math.random() * a.length)], m = R(COLORS), p = R(COLORS.filter(c => c !== m)), base = ['solid', 'syrup', 'french', 'mfrench', 'cat', 'chrome', 'ombre'], art = ['heart', 'daisy', 'star', 'ribbon', 'pearl', 'snow', 'marble', 'check', 'tweed', 'gfade', 'glitter', 'line', 'dots'], b = R(base), t = R(art);
+  S.nails = [n(b, m, p), n(R([b, t]), m, p), n(t, m, p), n(R(['solid', b]), p, m), n(b, m, p)]; S.shape = R(SHAPES)[0]; S.name = '랜덤 믹스';
+});
+$('auto').onclick = () => { if (autoT) { clearInterval(autoT); autoT = 0; } else { const next = () => { const l = PRESETS.filter(p => cat === 'all' || p.cat === cat); wear(l[(l.findIndex(sameLook) + 1) % l.length]); }; next(); autoT = setInterval(next, 3000); } press($('auto'), autoT); $('auto').textContent = autoT ? '넘겨보기 멈추기' : '3초마다 넘겨보기'; };
+$('save').onclick = () => { S.mine.unshift(look()); S.mine.length = Math.min(S.mine.length, 12); store(); ui(); say('찜한 네일에 담았어요.'); };
+$('pickc').oninput = e => color(e.target.value, 'pick');
+$('len').oninput = e => change(() => S.len = +e.target.value, 'len');
+for (const k of ['fw', 'fy', 'fx']) $(k).oninput = e => { S[k] = +e.target.value; store(); $(k + 'O').textContent = k === 'fw' ? S[k] + '%' : (S[k] > 0 ? '+' : '') + S[k]; render(); };
+for (const k of ['fauto', 'fhide', 'fmir']) $(k).onchange = e => { S[k] = e.target.checked; store(); render(); };
+$('fitReset').onclick = () => { Object.assign(S, FIT0); store(); ui(); render(); };
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => { x.setAttribute('aria-selected', x === b); $('t-' + x.dataset.t).hidden = x !== b; }); });
+addEventListener('pagehide', stopCam);
+try { if (Date.now() - sessionStorage.getItem('nailcam') < 60000) say('카메라가 허용됐으면 카메라 켜기를 한 번 더 눌러 주세요.'); sessionStorage.removeItem('nailcam'); } catch {}
+ui(); render(); document.fonts?.ready.then(() => render());
+}
