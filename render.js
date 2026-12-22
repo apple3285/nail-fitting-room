@@ -16,7 +16,8 @@ function lightTile(N, spec, shape, len, matte, plate, E) {
   const g = lit.createLinearGradient(0, 0, w, 0), hot = lit.createLinearGradient(0, 0, w, 0), sh = N.shade || 0;
   for (let i = 0; i <= 10; i++) {
     const u = i / 5 - 1, a = Math.asin(u * Math.sin(BEND)), n = V.add(V.mul(N.d, Math.cos(a)), N.l, Math.sin(a)), df = (.68 + .42 * Math.max(0, V.dot(n, E.L))) * (1 + sh * u) * (N.near || 1) * (1 - .3 * Math.pow(Math.abs(u), 6));
-    const m = x => Math.round(255 * c01(1 - (1 - df) * x)); g.addColorStop(i / 10, `rgb(${m(.74)},${m(1)},${m(.98)})`); // 그늘은 회색이 아니라 살빛이 비친 색 hot.addColorStop(i / 10, `rgba(255,255,255,${c01((df - 1) * .8)})`);
+    const m = x => Math.round(255 * c01(1 - (1 - df) * x)); g.addColorStop(i / 10, `rgb(${m(.74)},${m(1)},${m(.98)})`); // 그늘은 회색이 아니라 살빛이 비친 색
+    hot.addColorStop(i / 10, `rgba(255,255,255,${c01((df - 1) * .8)})`);
   }
   lit.globalCompositeOperation = 'destination-over'; lit.fillStyle = mix(spec.a, '#1a0508', .2); lit.fillRect(0, 0, w, h);
   lit.globalCompositeOperation = 'multiply'; lit.fillStyle = g; lit.fillRect(0, 0, w, h);
