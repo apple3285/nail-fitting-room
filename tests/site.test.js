@@ -24,3 +24,17 @@ test('빛을 받는 면은 주변보다 밝은 손가락에서 더 밝아진다'
   }));
   await p.close(); assert.ok(bright > plain + 6, `밝은 손가락 ${bright}, 보통 ${plain}`);
 });
+
+test('사진에서 손을 못 찾으면 기준을 낮추고, 가운데를 확대해 다시 찾는다', async () => {
+  const p = await open();
+  const out = await p.evaluate(async () => {
+    const log = []; let conf = DETECT, cur;
+    engine = { setOptions: o => conf = o.minDetectionConfidence, reset() {}, send: async ({ image }) => { cur = [conf, image.width, image.height]; if (log.at(-1)?.join() !== cur.join()) log.push(cur); const hit = image.width === image.height; collect({ multiHandLandmarks: hit ? [[{ x: .5, y: .25, z: .1 }]] : [], multiHandedness: hit ? [{ label: 'Left' }] : [] }); } };
+    const c = document.createElement('canvas'); c.width = 400; c.height = 800;
+    const r = await detectPhoto(c); return { log, lm: r.multiHandLandmarks[0][0], conf, left: collect };
+  });
+  await p.close();
+  assert.deepStrictEqual(out.log, [[.55, 400, 800], [.15, 400, 800], [.15, 400, 400]]);
+  assert.deepStrictEqual(out.lm, { x: .5, y: .375, z: .1 }); // 확대한 좌표를 원래 사진 좌표로 되돌린다
+  assert.strictEqual(out.conf, .55); assert.strictEqual(out.left, null);
+});

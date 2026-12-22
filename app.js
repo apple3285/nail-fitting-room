@@ -82,9 +82,9 @@ async function ready() {
 function setMode(m) { mode = m; bare = false; $('dockDemo').hidden = m !== 'demo'; $('dockLive').hidden = m === 'demo'; $('flip').hidden = $('timer').hidden = m !== 'cam'; view.classList.toggle('contain', m === 'photo'); view.classList.toggle('demo', m === 'demo'); if (m === 'demo') render(); }
 function stopCam() { token++; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; hands = []; }
 async function startCam() {
-  if (busy) return; busy = true; $('camOn').disabled = true;
+  if (busy) return; busy = true; $('camOn').disabled = true; let mine;
   try {
-    stopCam();
+    stopCam(); mine = token;
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotAllowedError' });
     try { sessionStorage.setItem('nailcam', Date.now()); } catch {}
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } });
@@ -94,18 +94,18 @@ async function startCam() {
     stream.getVideoTracks()[0].onended = () => { if (my === token) { stopCam(); setMode('demo'); say('카메라 연결이 끊겼어요. 다시 켜 주세요.'); } };
     (async () => { while (my === token) { if (video.readyState >= 2 && !document.hidden) await engine.send({ image: video }); await new Promise(r => requestAnimationFrame(r)); } })().catch(err => { console.error(err); if (my === token) { stopCam(); setMode('demo'); say('손 인식이 멈췄어요. 카메라를 다시 켜 주세요.'); } });
   } catch (e) {
-    console.error(e); stopCam(); setMode('demo');
+    console.error(e); if (mine !== undefined && mine !== token) return; stopCam(); setMode('demo');
     say(e.name === 'NotAllowedError' ? '여기서는 카메라를 쓸 수 없거나 권한이 꺼져 있어요. Chrome·Safari에서 이 페이지를 열어 카메라를 허용하거나, 손 사진을 올려 주세요.' : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? '연결된 카메라를 찾지 못했어요. 손 사진으로도 입혀 볼 수 있어요.' : e.name === 'NotReadableError' ? '다른 앱이 카메라를 쓰고 있어요. 닫고 다시 켜 주세요.' : '손 인식을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
   } finally { busy = false; $('camOn').disabled = false; }
 }
 async function usePhoto(file) {
-  if (!file) return;
+  if (!file) return; let my;
   try {
     const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => { throw Object.assign(new Error(), { name: 'Img' }); });
-    stopCam(); await ready(); const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    tracks = []; setMode('photo'); say('손톱을 찾는 중이에요.'); engine.reset(); for (let i = 0; i < 3; i++) await engine.send({ image: c });
+    stopCam(); my = token; await ready(); if (my !== token) return; const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    tracks = []; setMode('photo'); say('손톱을 찾는 중이에요.'); const r = await detectPhoto(c, () => my === token); if (my !== token) return; if (r) onHands(r);
     say(hands.length ? (hands.some(h => h.nails.some(n => n.face > .15)) || !S.fhide ? `${S.name} 착용 중` : '손바닥 사진 같아요. 손등 사진을 올려 주세요.') : '사진에서 손을 찾지 못했어요. 손등 전체가 나온 밝은 사진을 올려 주세요.');
-  } catch (e) { console.error(e); setMode('demo'); say(e.name === 'Img' ? '이 사진 형식은 열 수 없어요. JPG나 PNG로 올려 주세요.' : '손 인식을 불러오지 못했어요. 잠시 후 다시 올려 주세요.'); }
+  } catch (e) { console.error(e); if (my !== undefined && my !== token) return; if (mode === 'cam' && my === undefined) return say('이 사진 형식은 열 수 없어요. JPG나 PNG로 올려 주세요.'); setMode('demo'); say(e.name === 'Img' ? '이 사진 형식은 열 수 없어요. JPG나 PNG로 올려 주세요.' : '손 인식을 불러오지 못했어요. 잠시 후 다시 올려 주세요.'); }
 }
 
 /* 상태 변경 */

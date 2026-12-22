@@ -3,7 +3,7 @@ const LIB = '';
 // 큰 파일은 .part0, .part1 로 나눠 두고 여기서 합친다
 const PARTS = { 'hands.binarypb': [''] }, partsOf = f => PARTS[f] || ['.part0', '.part1'];
 const FILES = ['hands_solution_simd_wasm_bin.wasm', 'hand_landmark_full.tflite', 'hands_solution_packed_assets.data', 'hands.binarypb'];
-let engine = null, enginePromise = null, onHands = null;
+let engine = null, enginePromise = null, onHands = null, collect = null;
 
 function loadEngine(progress) {
   return enginePromise ||= (async () => {
@@ -21,12 +21,34 @@ function loadEngine(progress) {
     XMLHttpRequest.prototype.open = function (m, u, ...a) { const k = String(u).split('/').pop(); return open.call(this, m, store[k] ? URL.createObjectURL(store[k]) : u, ...a); };
     await new Promise((ok, no) => { const s = document.createElement('script'); s.src = LIB + 'hands.js'; s.onload = ok; s.onerror = () => no(new Error('hands.js')); document.head.append(s); });
     const e = new Hands({ locateFile: f => new URL(LIB + f, document.baseURI).href });
-    e.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: .55, minTrackingConfidence: .55 });
-    e.onResults(r => onHands?.(r));
+    e.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: DETECT, minTrackingConfidence: .55 });
+    e.onResults(r => (collect || onHands)?.(r));
     await e.initialize(); return engine = e;
   })().catch(e => { enginePromise = null; throw e; });
 }
 const realFetch = window.fetch.bind(window);
+
+// 사진에서 손 찾기. 못 찾으면 기준을 낮춰 전체를, 그다음 가운데를 확대해 다시 본다.
+// 기준을 낮춰도 손 모양 확인(.55)은 그대로라서 손이 아닌 것은 걸러진다
+const DETECT = .55, DETECT_LOW = .15;
+let photoJob = Promise.resolve();
+function detectPhoto(c, alive = () => true) {
+  const job = photoJob.then(async () => {
+    const S = Math.min(c.width, c.height), mid = { x: (c.width - S) / 2, y: (c.height - S) / 2 }; let res = null;
+    try {
+      for (const [conf, box] of [[DETECT, null], [DETECT_LOW, null], [DETECT_LOW, mid]]) {
+        if (!alive()) return null;
+        let src = c; if (box) { if (c.width === c.height) break; src = document.createElement('canvas'); src.width = src.height = S; src.getContext('2d').drawImage(c, -box.x, -box.y); }
+        if (conf !== DETECT) engine.setOptions({ minDetectionConfidence: conf });
+        res = null; collect = r => { res = { multiHandLandmarks: (r.multiHandLandmarks || []).map(lm => lm.map(p => box ? { x: (p.x * S + box.x) / c.width, y: (p.y * S + box.y) / c.height, z: p.z * S / c.width } : { ...p })), multiHandedness: [...(r.multiHandedness || [])], image: c }; };
+        engine.reset(); for (let i = 0; i < 3 && alive(); i++) await engine.send({ image: src });
+        if (res?.multiHandLandmarks.length) break;
+      }
+    } finally { collect = null; engine.setOptions({ minDetectionConfidence: DETECT }); }
+    return alive() ? res : null;
+  });
+  photoJob = job.catch(() => {}); return job;
+}
 
 const V = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add: (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len: a => Math.hypot(...a), mul: (a, s) => a.map(v => v * s), cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] };
 V.norm = a => V.mul(a, 1 / (V.len(a) || 1)); V.perp = (a, f) => V.norm(V.add(a, f, -V.dot(a, f)));
