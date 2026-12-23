@@ -185,7 +185,7 @@ test('손이 멈추면 네일도 멈추고, 떨리거나 움직이면 손을 따
     for (let i = 0; i < 50; i++) step(500); const calm = []; for (let i = 0; i < 80; i++) calm.push(step(500)); // 완전히 멈춘 손
     const shake = []; for (let i = 0; i < 60; i++) shake.push(step(500 + 2 * Math.sin(i / 5)));                    // 살짝 떨리는 손
     const go = []; let x = 500, last = null, leap = 0; for (let i = 0; i < 30; i++) { x += 12; const q = step(x); go.push(Math.abs(q[0])); if (last !== null) leap = Math.max(leap, Math.abs(q[0] - last)); last = q[0]; } // 빠르게 움직이는 손
-    const stop = []; for (let i = 0; i < 45; i++) { const q = step(x); if (i > 25) stop.push(q); } 
+    const stop = []; for (let i = 0; i < 45; i++) { if (i === 35) T += 700; /* 느린 기기에서 잠깐 멈칫한 경우 */ const q = step(x); if (i > 25) stop.push(q); } 
     x -= 50; let hop; for (let i = 0; i < 6; i++) hop = Math.abs(step(x)[0]); // 한 화면 만에 옆 손가락 자리로 옮긴 손
     let wrong = 0; T += 70000; step(x, 5, 'Right'); for (let i = 0; i < 30; i++) if (!step(x)) wrong = i + 1; // 처음 한 화면에서 왼손과 오른손을 잘못 읽은 경우
     return { calm: all(calm), shake: all(shake), go: Math.max(...go.slice(4)), leap, stop: all(stop), at: Math.hypot(stop[0][0], stop[0][1]), hop, wrong };

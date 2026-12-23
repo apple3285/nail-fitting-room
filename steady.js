@@ -36,8 +36,9 @@ function applyPose(N, caps, p) { for (const k of POSE) N[k] = p[k]; caps.forEach
 // 화면마다 한 번 부른다. 모든 네일이 고정되어 있으면 true
 function steadyNails(hands, pr) {
   const t = performance.now(); let all = hands.length > 0;
+  // 느린 휴대폰은 한 화면에 0.4초가 넘기도 한다. 손을 놓친 것과 헷갈려 풀지 않도록 넉넉히 기다린다
   for (const h of hands) for (const N of h.nails) {
-    const m = h.mem[N.i], caps = h.caps.filter(c => c.i === N.i), now = poseOf(N, caps); let s = m.steady; if (!s || t - s.t > 400) s = m.steady = { calm: 0 }; s.t = t;
+    const m = h.mem[N.i], caps = h.caps.filter(c => c.i === N.i), now = poseOf(N, caps); let s = m.steady; if (!s || t - s.t > 1500) s = m.steady = { calm: 0 }; s.t = t;
     if (s.hold && !holdOn(s, now, pr)) { s.hold = null; s.calm = 0; }
     if (!s.hold) {
       if (s.lag) s.lag = s.k > .1 ? (s.k *= .6, s.lag) : null;
