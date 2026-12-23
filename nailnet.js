@@ -79,7 +79,7 @@ function refineNails(net, src, hands, still) {
     if (!x || Math.abs(x.r) > 1 || Math.abs(x.s) > .75 || Math.abs(x.a) > .5 || x.k < .4 || x.k > 1.7 || x.len < .45 || x.len > 3.4) { m.miss = (m.miss || 0) + 1; if (m.miss > 4) m.nn = 0; continue; }
     m.miss = 0; m.nn = (m.nn || 0) + 1; if (!old) m.net = x; else for (const q in x) old[q] += (m.nn < 6 ? .4 : .2) * (x[q] - old[q]);
     keep(m.ws ||= [], r.w / N.unit); keep(m.ls ||= [], r.len / r.w / Math.max(.55, g.L));
-    m.look = readNailLight(r, m.look);
+    if (!m.steady?.hold || !(m.look?.n > 9)) m.look = readNailLight(r, m.look); // 네일이 멈춰 있으면 비친 빛도 그대로 둔다
   }
   for (const { N, m, g } of all) { if (!m.net) continue; N.raw = { ...N }; const q = m.net; if (m.miss > 4) for (const j of ['r', 's', 'a']) q[j] *= .9; // 거듭 놓치면 관절로 짐작한 자리로 천천히 돌아간다
     // 손톱 너비는 손 크기에 대한 비율이 거의 일정하다. 비율만 천천히 고쳐서 한 번의 잘못 잰 값이나 관절의 떨림으로 크기가 바뀌지 않게 한다

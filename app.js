@@ -45,7 +45,7 @@ function drawNail(c, N, bareNail) {
 // 0 관절로 짐작, 1 손톱 직접 인식, 2 손톱 인식 + 실제 빛(기본). ?try 를 붙여 열면 셋을 바꿔 가며 비교할 수 있다
 const TRY = new URLSearchParams(location.search).has('try'); let TRY_VIEW = 2;
 let netState = () => {};
-const scene = clone(LIGHT); scene.real = true; let fresh = true, tickQ = 0;
+const scene = clone(LIGHT); scene.real = true; let fresh = true, tickQ = 0, resting = false;
 let tiltDemo = 0;
 function render() {
   if (mode === 'demo') {
@@ -73,10 +73,11 @@ onHands = r => {
   let probe = null;
   if (list.length) { const k = Math.min(1, 640 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k); if (probeC.width !== w || probeC.height !== h) { probeC.width = w; probeC.height = h; } pc.drawImage(frame, 0, 0, w, h); probe = { data: pc.getImageData(0, 0, w, h).data, W: w, H: h, k }; }
   hands = solveHands(list, W, H, probe, mode === 'photo', S.fauto);
-  if (probe && hands.length) { scene.hold = mode === 'photo'; readScene(scene, probe, hands[0].skin, mode === 'photo' || fresh); hands.forEach(h => readShade(h, probe, mode === 'photo')); if (mode === 'photo' || fresh || ++tickQ % 4 === 0) readQuality(scene, fc, hands[0], mode === 'photo' || fresh); fresh = false; }
+  const was = { ...scene }; if (probe && hands.length) { scene.hold = mode === 'photo'; readScene(scene, probe, hands[0].skin, mode === 'photo' || fresh); hands.forEach(h => readShade(h, probe, mode === 'photo')); if (mode === 'photo' || fresh || ++tickQ % 4 === 0) readQuality(scene, fc, hands[0], mode === 'photo' || fresh); fresh = false; }
   let front = 0, dark = false;
   for (const h of hands) { h.nails.forEach(n => n.skin = h.skin); if (h.skin) { const y = .3 * h.skin[0] + .59 * h.skin[1] + .11 * h.skin[2]; dark = y < 55; skinNow = h.skin; } front += h.nails.filter(n => n.face > .15).length; }
   if (nailNet && hands.length) refineNails(nailNet, frame, hands, mode === 'photo'); // 피부색과 그늘을 읽은 뒤에 해야 관절 방식이 원래대로 보인다
+  if (probe && hands.length) { if (resting) calmScene(scene, was); resting = mode === 'cam' && steadyNails(hands, probe); }
   if (mode === 'cam') say(!hands.length ? '손등이 화면에 다 들어오게 비춰 주세요.' : !front && S.fhide ? '손바닥이 보여요. 손등 쪽으로 돌려 주세요.' : dark ? '조금 더 밝은 곳이면 색이 정확해요.' : `${S.name} 착용 중`);
   render(); tone();
 };
@@ -101,7 +102,7 @@ async function startCam() {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } });
     try { sessionStorage.removeItem('nailcam'); } catch {}
     video.srcObject = stream; await video.play(); await ready(); if (!stream) return;
-    tracks = []; fresh = true; const my = ++token; setMode('cam'); say('손등이 화면에 다 들어오게 비춰 주세요.');
+    tracks = []; fresh = true; resting = false; const my = ++token; setMode('cam'); say('손등이 화면에 다 들어오게 비춰 주세요.');
     stream.getVideoTracks()[0].onended = () => { if (my === token) { stopCam(); setMode('demo'); say('카메라 연결이 끊겼어요. 다시 켜 주세요.'); } };
     (async () => { while (my === token) { if (video.readyState >= 2 && !document.hidden) await engine.send({ image: video }); await new Promise(r => requestAnimationFrame(r)); } })().catch(err => { console.error(err); if (my === token) { stopCam(); setMode('demo'); say('손 인식이 멈췄어요. 카메라를 다시 켜 주세요.'); } });
   } catch (e) {

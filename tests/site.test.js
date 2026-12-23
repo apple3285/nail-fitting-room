@@ -165,3 +165,33 @@ test('기울어진 손가락, 어두운 노이즈, 피부색과 피부 결에 �
   assert.ok(out.crease < 1, `피부 결을 노이즈로 읽음 ${out.crease}`); assert.ok(out.noise > 3, `노이즈를 놓침 ${out.noise}`);
   assert.ok(out.dim.exp < .3, `어두운 노란 조명 밝기 ${out.dim.exp}`);
 });
+
+test('손이 멈추면 네일도 멈추고, 떨리거나 움직이면 손을 따라간다', async () => {
+  const p = await open();
+  const out = await p.evaluate(async () => {
+    // 가짜 카메라. 화면과 관절은 아래에서 직접 넣는다
+    const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 720; const g = cv.getContext('2d', { willReadFrequently: true }); engine = { send: async () => {} }; netJob = Promise.resolve();
+    navigator.mediaDevices.getUserMedia = async () => { const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d').fillRect(0, 0, 16, 16); return c.captureStream(30); };
+    document.getElementById('camOn').click(); for (let i = 0; i < 100 && document.getElementById('dockLive').hidden; i++) await new Promise(ok => setTimeout(ok, 50));
+    let T = performance.now() + 1e5, seed = 7, now = []; performance.now = () => T; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647 - .5;
+    const base = [[0, 0], [-60, -40], [-100, -90], [-130, -130], [-150, -165]]; for (const [x, h] of [[-50, 195], [0, 200], [45, 190], [85, 170]]) for (const k of [0, 70, 115, 150]) base.push([x, -h - k]);
+    drawNail3D = (c, N, sp, sh, ln, mt, pl, E, o) => { if (N.i === 2) now = [...N.tip, N.f[0], o.W]; };
+    const step = (x, bad = 5, label = 'Left') => {
+      T += 40; now = null; g.fillStyle = '#6d7f86'; g.fillRect(0, 0, 1280, 720); g.strokeStyle = '#d8a88c'; g.lineCap = 'round'; for (const f of [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [0, 9, 10, 11, 12], [0, 13, 14, 15, 16], [0, 17, 18, 19, 20]]) { g.lineWidth = 34; g.beginPath(); f.forEach(i => g.lineTo(x + base[i][0], 640 + base[i][1])); g.stroke(); }
+      const d = g.getImageData(0, 0, 1280, 720), gain = 1 + .02 * rnd(); for (let i = 0; i < d.data.length; i++) if (i % 4 < 3) d.data[i] = d.data[i] * gain + rnd() * 16; g.putImageData(d, 0, 0);
+      onHands({ image: cv, multiHandLandmarks: [base.map(([a, b]) => ({ x: (x + a + rnd() * bad) / 1280, y: (640 + b + rnd() * bad) / 720, z: rnd() * .01 }))], multiHandedness: [{ label }] }); return now && [now[0] - x, now[1] - 290, ...now.slice(3)];
+    };
+    const span = (a, j) => Math.max(...a.map(q => q[j])) - Math.min(...a.map(q => q[j])), all = a => a[0].map((_, j) => span(a, j));
+    for (let i = 0; i < 50; i++) step(500); const calm = []; for (let i = 0; i < 80; i++) calm.push(step(500)); // 완전히 멈춘 손
+    const shake = []; for (let i = 0; i < 60; i++) shake.push(step(500 + 2 * Math.sin(i / 5)));                    // 살짝 떨리는 손
+    const go = []; let x = 500, last = null, leap = 0; for (let i = 0; i < 30; i++) { x += 12; const q = step(x); go.push(Math.abs(q[0])); if (last !== null) leap = Math.max(leap, Math.abs(q[0] - last)); last = q[0]; } // 빠르게 움직이는 손
+    const stop = []; for (let i = 0; i < 45; i++) { const q = step(x); if (i > 25) stop.push(q); } 
+    x -= 50; let hop; for (let i = 0; i < 6; i++) hop = Math.abs(step(x)[0]); // 한 화면 만에 옆 손가락 자리로 옮긴 손
+    let wrong = 0; T += 70000; step(x, 5, 'Right'); for (let i = 0; i < 30; i++) if (!step(x)) wrong = i + 1; // 처음 한 화면에서 왼손과 오른손을 잘못 읽은 경우
+    return { calm: all(calm), shake: all(shake), go: Math.max(...go.slice(4)), leap, stop: all(stop), at: Math.hypot(stop[0][0], stop[0][1]), hop, wrong };
+  });
+  await p.close();
+  assert.ok(Math.max(...out.calm) < .02, `멈춘 손에서 ${out.calm}`); assert.ok(out.shake[0] < 1.2 && out.shake[1] < 1.2, `떨리는 손에서 손톱과 어긋남 ${out.shake}`);
+  assert.ok(out.go < 12, `움직이는 손에서 늦음 ${out.go}`); assert.ok(out.leap < 13, `풀릴 때 튐 ${out.leap}`); assert.ok(Math.max(...out.stop) < .5, `다시 멈춘 뒤 ${out.stop}`); assert.ok(out.at < 4, `멈춘 자리 ${out.at}`);
+  assert.ok(out.hop < 8, `옆 손가락에 붙음 ${out.hop}`); assert.ok(out.wrong < 15, `왼손 오른손을 잘못 읽은 뒤 ${out.wrong}번째 화면까지 네일이 안 보임`);
+});
