@@ -73,7 +73,7 @@ onHands = r => {
   let probe = null;
   if (list.length) { const k = Math.min(1, 640 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k); if (probeC.width !== w || probeC.height !== h) { probeC.width = w; probeC.height = h; } pc.drawImage(frame, 0, 0, w, h); probe = { data: pc.getImageData(0, 0, w, h).data, W: w, H: h, k }; }
   hands = solveHands(list, W, H, probe, mode === 'photo', S.fauto);
-  if (probe && hands.length) { readScene(scene, probe, hands[0].skin, mode === 'photo' || fresh); hands.forEach(h => readShade(h, probe, mode === 'photo')); if (mode === 'photo' || fresh || ++tickQ % 12 === 0) readQuality(scene, fc, hands[0], mode === 'photo' || fresh); fresh = false; }
+  if (probe && hands.length) { scene.hold = mode === 'photo'; readScene(scene, probe, hands[0].skin, mode === 'photo' || fresh); hands.forEach(h => readShade(h, probe, mode === 'photo')); if (mode === 'photo' || fresh || ++tickQ % 4 === 0) readQuality(scene, fc, hands[0], mode === 'photo' || fresh); fresh = false; }
   let front = 0, dark = false;
   for (const h of hands) { h.nails.forEach(n => n.skin = h.skin); if (h.skin) { const y = .3 * h.skin[0] + .59 * h.skin[1] + .11 * h.skin[2]; dark = y < 55; skinNow = h.skin; } front += h.nails.filter(n => n.face > .15).length; }
   if (nailNet && hands.length) refineNails(nailNet, frame, hands, mode === 'photo'); // 피부색과 그늘을 읽은 뒤에 해야 관절 방식이 원래대로 보인다

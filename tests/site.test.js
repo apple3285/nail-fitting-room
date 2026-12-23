@@ -125,3 +125,43 @@ test('손을 놓치거나 두 번 인식하거나 잘못 재도 손톱 크기가
   await p.close(); assert.ok(out.calm < .06, `가만히 있을 때 ${out.calm}`); assert.strictEqual(out.dup, 1); assert.strictEqual(out.two, 2);
   assert.ok(out.side && out.quick); assert.ok(out.near < 30, `빠르게 옮긴 손 ${out.near}`); assert.ok(Math.abs(out.back - 1) < .06, `다시 찾았을 때 ${out.back}`); assert.ok(Math.abs(out.far - 1.4) < .1, `가까이 왔을 때 ${out.far}`);
 });
+
+test('네일의 밝기, 조명 색, 흐림, 노이즈가 화면을 따라간다', async () => {
+  const p = await open(); await wearPhoto(p);
+  const out = await p.evaluate(async () => {
+    const im = await createImageBitmap(await (await fetch('tests/fixtures/hand.jpg')).blob()), W = im.width, H = im.height; let seed = 5; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647 - .5;
+    const base = document.createElement('canvas'); base.width = W; base.height = H; base.getContext('2d').drawImage(im, 0, 0); const r = await detectPhoto(base), lm = r.multiHandLandmarks[0];
+    const see = ({ mul = [1, 1, 1], blur = 0, noise = 0 }) => {
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); if (blur) g.filter = `blur(${blur}px)`; g.drawImage(im, 0, 0); g.filter = 'none';
+      const d = g.getImageData(0, 0, W, H); for (let i = 0; i < d.data.length; i += 4) { const n = (rnd() + rnd() + rnd()) * noise * 2; for (let j = 0; j < 3; j++) d.data[i + j] = d.data[i + j] * mul[j] + n; } g.putImageData(d, 0, 0);
+      tracks = []; const pr = { data: d.data, W, H, k: 1 }, hand = solveHands([{ lm, right: true }], W, H, pr, true)[0], E = { ...LIGHT }; readScene(E, pr, hand.skin, true); readQuality(E, g, hand, true); hand.nails.forEach(n => n.skin = hand.skin);
+      // 손톱 하나를 회색 네일로 그려 화면에 나온 색과 거칠기를 잰다
+      const o = document.createElement('canvas'); o.width = o.height = 160; const N = { i: 2, tip: [80, 20, 0], at: [80, 40], f: [0, 1, 0], l: [1, 0, 0], d: [0, 0, -1], w: 50, face: 1 }; drawNail3D(o.getContext('2d'), N, { k: 'solid', a: '#909090', b: '#ffffff' }, 'round', .3, true, [230, 190, 180], E, { W: 50, alpha: 1, lift: 0, x: 0, y: 0, noShadow: true });
+      const q = o.getContext('2d').getImageData(68, 50, 24, 20).data, m = [0, 0, 0]; let rough = 0; for (let i = 0; i < q.length; i += 4) { for (let j = 0; j < 3; j++) m[j] += q[i + j] / 480; if (i % 96) rough += Math.abs(q[i] - q[i - 4]) / 460; } return { m, rough, sx: E.sx, sy: E.sy };
+    };
+    return { clean: see({}), dark: see({ mul: [.45, .45, .45] }), warm: see({ mul: [1, .82, .55] }), blur: see({ blur: 3 }), noisy: see({ noise: 14 }) };
+  });
+  await p.close(); const { clean, dark, warm, blur, noisy } = out, near = (a, b, e, t) => assert.ok(Math.abs(a / b - 1) < e, `${t}: ${a.toFixed(2)} 이어야 할 값 ${b.toFixed(2)}`);
+  near(dark.m[1] / clean.m[1], .45, .15, '어두움'); near(warm.m[2] / warm.m[0], .55 * clean.m[2] / clean.m[0], .12, '노란 조명');
+  assert.ok(blur.sx > clean.sx + 1.2 && blur.sy > clean.sy + 1.2, `흐림 ${clean.sx} → ${blur.sx}`); assert.ok(noisy.rough > clean.rough + 3, `노이즈 ${clean.rough} → ${noisy.rough}`); assert.ok(clean.sx < 1.6 && clean.sy < 1.6, `또렷한 사진을 흐리다고 읽음 ${clean.sx}, ${clean.sy}`);
+});
+
+test('기울어진 손가락, 어두운 노이즈, 피부색과 피부 결에 화면을 잘못 읽지 않는다', async () => {
+  const p = await open();
+  const out = await p.evaluate(() => {
+    let seed = 7; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647 - .5;
+    const see = ({ deg = 0, blur = 0, noise = 0, mul = [1, 1, 1], skin = [216, 168, 140], wall = [190, 190, 190], crease = 0 }) => {
+      const c = document.createElement('canvas'); c.width = c.height = 400; const g = c.getContext('2d'), a = deg * Math.PI / 180, f = [Math.sin(a), -Math.cos(a)], css = v => `rgb(${v.join()})`;
+      g.fillStyle = css(wall); g.fillRect(0, 0, 400, 400); if (blur) g.filter = `blur(${blur}px)`; g.strokeStyle = css(skin); g.lineCap = 'round'; g.lineWidth = 60; g.beginPath(); g.moveTo(200, 200); g.lineTo(200 - f[0] * 300, 200 - f[1] * 300); g.stroke(); g.filter = 'none';
+      const d = g.getImageData(0, 0, 400, 400); for (let i = 0; i < d.data.length; i += 4) for (let j = 0; j < 3; j++) d.data[i + j] = d.data[i + j] * mul[j] + (rnd() + rnd() + rnd()) * noise * 2 + crease * Math.sin((i >> 2) / 400 * 1.1); g.putImageData(d, 0, 0);
+      const E = { ...LIGHT }, sk = skin.map((v, j) => v * mul[j]); readScene(E, { data: d.data, W: 400, H: 400, k: 1 }, sk, true); readQuality(E, g, { nails: [{ i: 2, tip: [200, 200, 0], f: [...f, 0], w: 44 }], skin: sk }, true); return E;
+    };
+    const dark = [50, 50, 60];
+    return { tilt: [0, 10, 20, 45, 70].map(deg => [see({ deg, wall: dark }), see({ deg, wall: dark, blur: 3 }), see({ deg, wall: dark, blur: 3, noise: 10, mul: [.5, .5, .5] })]), skins: [[240, 212, 198], [216, 168, 140], [150, 98, 68], [92, 58, 42]].map(skin => see({ skin })), dim: see({ mul: [.18, .13, .015] }), crease: see({ crease: 6 }).grain, noise: see({ noise: 10 }).grain };
+  });
+  await p.close();
+  out.tilt.forEach(([sharp, soft, noisy], i) => { for (const k of ['sx', 'sy']) { assert.ok(sharp[k] < 1, `기울기 ${i}: 또렷한데 ${sharp[k]}`); assert.ok(soft[k] > 2.4 && soft[k] < 3.8, `기울기 ${i}: 흐림 3인데 ${soft[k]}`); assert.ok(noisy[k] > 1.8 && noisy[k] < 4.2, `기울기 ${i}: 어두운 노이즈에서 ${noisy[k]}`); } });
+  out.skins.forEach((E, i) => { assert.ok(Math.max(...E.col) / Math.min(...E.col) < 1.15, `피부 ${i}: 흰빛인데 ${E.col}`); assert.ok(E.exp <= 1.05 && E.exp > .6, `피부 ${i}: 밝기 ${E.exp}`); });
+  assert.ok(out.crease < 1, `피부 결을 노이즈로 읽음 ${out.crease}`); assert.ok(out.noise > 3, `노이즈를 놓침 ${out.noise}`);
+  assert.ok(out.dim.exp < .3, `어두운 노란 조명 밝기 ${out.dim.exp}`);
+});
